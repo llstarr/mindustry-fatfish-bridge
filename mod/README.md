@@ -56,7 +56,7 @@ Copy-Item .\LICENSE .\build\LICENSE -Force
 jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 ```
 
-`mod.hjson` 的关键字段：`name`、`displayName`、`author`、`description`、`version: "0.1.1"`、`minGameVersion: "160"`、`main`（Java 主类）、`repo`（`llstarr/mindustry-fatfish-bridge`）、`java: true`、`hidden: false`。
+`mod.hjson` 的关键字段：`name`、`displayName`、`author`、`description`、`version: "0.1.2"`、`minGameVersion: "160"`、`main`（Java 主类）、`repo`（`llstarr/mindustry-fatfish-bridge`）、`java: true`、`hidden: false`。
 
 ## HTTP API
 
@@ -84,6 +84,12 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 
 动作：`move`、`stop`、`shoot`、`mine`、`place`、`break`、`pause`、`resume`、`wave`、`new_game`。`/act` 始终返回 JSON；失败时 `ok:false` 且带 `error`，并附带执行后的 `state`。
 
+非 instant 的 `place` 会把 `BuildPlan` 加入玩家单位的建造队列，由 `BuilderComp` 在单位进入建造范围、有核心和资源后调用 `Call.beginPlace` 并施工。目标超出单位 `buildRange` 时会直接失败；`place` 前会停止当前移动/采矿/开火并重新打开建造模式。`instant` 仍直接调用 `Call.constructFinish`。
+
+`place` 只接受玩家建造栏中的合法方块：`placeablePlayer`、可见、有分类、适用于当前环境；内部/占位方块（如 `build1`、`build2`、`air`）会被拒绝。战役模式要求 `block.unlockedNowHost()`（科技树已研究），沙盒/自定义游戏按游戏建造菜单的解锁规则处理。
+
+`shoot` 会逐帧设置 `unit.aim()`、`unit.controlWeapons(true, shooting)`，并在单位 `faceTarget` 时调用 `unit.lookAt()` 转向目标。`alpha`/`gamma` 这类核心单位的武器朝正前方发射，如果只调用 `aim` 而不让单位转身，即使 `unit.shooting=true` 也不会开火。目标仍需在武器的实际射程内；超出射程时单位会继续瞄准/转向，但不会造成伤害。
+
 ### `/state` 快照
 
 包含：
@@ -92,7 +98,7 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 - `rules`：`waves`、`waveTimer`、`waveSpacing`、`winWave`、`instantBuild`、`pauseDisabled`、`unitCap`、`defaultTeam`、`waveTeam` 等
 - `player`：名字、队伍、`dead`、`unit`（id/type/位置/血量/是否在开火/是否在开采）、`isBuilder`
 - `core` / `resources`：主核心血量与库存（`copper`、`lead` 等）
-- `cores`、`units`、`enemies`、`buildings`：最多 64 条列表（`cores` 16 条）；建筑只列玩家/核心 900 世界单位内的非核心建筑
+- `cores`、`units`、`enemies`、`buildings`：最多 64 条列表（`cores` 16 条）；建筑只列玩家/核心 900 世界单位内的非核心建筑。计划/施工中的 `ConstructBuild` 会在 `buildings` 里显示目标方块的 `block` 名称，并带 `planned: true`、`constructing`/`deconstructing`、`progress`，不把内部 `build1` 当成真建筑；`/tiles` 同样带这些字段
 - `unitCount`、`enemyCount`、`buildingCount`、`coreCount`、`nearbyRadius`
 
 事件类型：`wave`、`game_over`、`world_load`、`state`（只记录进出主菜单）、`core_low`、`player_dead`、`move_arrived`、`target_lost`、`mine_done`。

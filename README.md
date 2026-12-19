@@ -4,7 +4,7 @@
 
 > **English summary:** A Java mod for Mindustry plus a Coopanion World extension. The mod starts a loopback-only HTTP JSON bridge inside the game; the extension exposes `md_*` tools and events to the desktop pet. Tested with Mindustry 8 build 160.8 desktop and Coopanion 0.2.28 on Windows. No affiliation with Mindustry or Coopanion.
 
-当前扩展版本：**0.1.2**；Mindustry 模组：**0.1.1**。许可证：[AGPL-3.0-or-later](LICENSE)。
+当前扩展版本：**0.1.2**；Mindustry 模组：**0.1.2**。许可证：[AGPL-3.0-or-later](LICENSE)。
 
 ## 这是什么
 
@@ -113,15 +113,15 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 
 本仓库的发布约定：
 
-- `mod/mod.hjson` 的 `version` 是 `0.1.1`，`java: true`，`repo: "llstarr/mindustry-fatfish-bridge"`，`minGameVersion: "160"`。
+- `mod/mod.hjson` 的 `version` 是 `0.1.2`，`java: true`，`repo: "llstarr/mindustry-fatfish-bridge"`，`minGameVersion: "160"`。
 - Release 附件名应为 `mindustry-bridge.jar`（由 `mod/build.ps1` 生成）。
-- Release 标题建议以 `[v160]` 结尾，例如 `v0.1.1 — Mindustry 桥接模组 + Coopanion World 扩展 [v160]`；`v160` 后面的尾随空格会导致匹配失败。
+- Release 标题建议以 `[v160]` 结尾，例如 `v0.1.2 — Mindustry 桥接模组 + Coopanion World 扩展 [v160]`；`v160` 后面的尾随空格会导致匹配失败。
 - 上面这些条件满足后，MindustryMods 的自动任务会把条目写进 `mods.json`；无需 fork 或 PR。
 
 上线步骤（维护者）：
 
 1. 在 GitHub 仓库 **Settings → Topics** 添加 `mindustry-mod`。
-2. push 新提交和 `v0.1.1` tag，创建 GitHub Release，上传 `mod/dist/mindustry-bridge.jar`，标题带上 `[v160]`。
+2. push 新提交和对应版本 tag，创建 GitHub Release，上传 `mod/dist/mindustry-bridge.jar`，标题带上 `[v160]`。
 3. 等自动任务刷新（约 2 小时）后，在 [官方 mods.json](https://raw.githubusercontent.com/Anuken/MindustryMods/master/mods.json) 里确认 `llstarr/mindustry-fatfish-bridge`。
 
 ## 工具清单与参数
@@ -145,9 +145,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 |---|---|---|
 | `move` | `x`,`y` 或 `tx`,`ty` | 玩家单位移动到目标点；到达时模组推 `move_arrived`。使用游戏自带 `ControlPathfinder` |
 | `stop` | 无 | 停止移动、开火、采矿，释放输入锁 |
-| `shoot` | `target`（敌方单位 id）或 `x`,`y`/`tx`,`ty`；`on?: boolean` | 瞄准并开火；`on:false` 只停火。目标是己方单位会被拒绝 |
+| `shoot` | `target`（敌方单位 id）或 `x`,`y`/`tx`,`ty`；`on?: boolean` | 瞄准并开火；`faceTarget` 单位会转向目标；目标须在武器射程内才会掉血；`on:false` 只停火。目标是己方单位会被拒绝 |
 | `mine` | `tx`,`ty` | 让玩家单位开采该地块；不可采时会返回原因 |
-| `place` | `block`,`tx`,`ty`；`rotation?: 0–3`；`instant?: boolean` | 放置方块；`instant:true` 跳过施工，仅建议沙盒/测试用 |
+| `place` | `block`,`tx`,`ty`；`rotation?: 0–3`；`instant?: boolean` | 放置方块；只接受玩家建造栏中的合法方块（拒绝 `build1`、`air` 等内部方块；战役需科技树已解锁）。`instant:true` 跳过施工；非 instant 会加入玩家单位建造队列，目标必须在建造范围内，否则返回错误 |
 | `break` | `tx`,`ty`；`instant?: boolean` | 拆除方块；`instant:true` 直接完成 |
 | `pause` | 无 | 暂停当前游戏（当前规则 `pauseDisabled` 或多人联机时会拒绝） |
 | `resume` | 无 | 继续当前游戏 |

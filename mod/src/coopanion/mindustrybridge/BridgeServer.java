@@ -14,6 +14,7 @@ import com.sun.net.httpserver.HttpServer;
 import mindustry.Vars;
 import mindustry.ai.ControlPathfinder;
 import mindustry.core.GameState;
+import mindustry.entities.units.BuildPlan;
 import mindustry.game.Gamemode;
 import mindustry.game.Rules;
 import mindustry.game.Team;
@@ -29,6 +30,8 @@ import mindustry.type.UnitType;
 import mindustry.world.Block;
 import mindustry.world.Build;
 import mindustry.world.Tile;
+import mindustry.world.blocks.ConstructBlock;
+import mindustry.world.blocks.ConstructBlock.ConstructBuild;
 import mindustry.world.blocks.storage.CoreBlock.CoreBuild;
 import mindustry.world.modules.ItemModule;
 
@@ -62,7 +65,7 @@ import java.util.concurrent.TimeUnit;
  */
 public class BridgeServer{
     public static final String SERVICE = "mindustry-bridge";
-    public static final String VERSION = "0.1.1";
+    public static final String VERSION = "0.1.2";
 
     private static final int DEFAULT_PORT = 8095;
     private static final int PORT_TRIES = 5;
@@ -623,7 +626,15 @@ public class BridgeServer{
                 if(building == null || building.dead || building instanceof CoreBuild) continue;
                 if(Mathf.dst2(centerX, centerY, building.x, building.y) > NEARBY_RADIUS * NEARBY_RADIUS) continue;
                 JsonValue b = obj();
-                put(b, "block", str(building.block != null ? building.block.name : "?"));
+                Block shownBlock = building.block;
+                if(building instanceof ConstructBuild cb){
+                    if(cb.current != null) shownBlock = cb.current;
+                    put(b, "planned", bool(true));
+                    put(b, "constructing", bool(!cb.activeDeconstruct));
+                    put(b, "deconstructing", bool(cb.activeDeconstruct));
+                    put(b, "progress", num(cb.progress));
+                }
+                put(b, "block", str(shownBlock != null ? shownBlock.name : "?"));
                 put(b, "team", str(building.team != null ? building.team.name : "?"));
                 put(b, "x", num(building.x));
                 put(b, "y", num(building.y));
@@ -702,7 +713,15 @@ public class BridgeServer{
                     JsonValue t = obj();
                     put(t, "x", num((long)x));
                     put(t, "y", num((long)y));
-                    put(t, "block", str(tile.block() != null ? tile.block().name : "air"));
+                    Block shownBlock = tile.block();
+                    if(tile.build instanceof ConstructBuild cb){
+                        if(cb.current != null) shownBlock = cb.current;
+                        put(t, "planned", bool(true));
+                        put(t, "constructing", bool(!cb.activeDeconstruct));
+                        put(t, "deconstructing", bool(cb.activeDeconstruct));
+                        put(t, "progress", num(cb.progress));
+                    }
+                    put(t, "block", str(shownBlock != null ? shownBlock.name : "air"));
                     put(t, "floor", str(tile.floor() != null ? tile.floor().name : "?"));
                     put(t, "overlay", str(tile.overlay() != null ? tile.overlay().name : "?"));
                     put(t, "team", str(tile.team() != null ? tile.team().name : "?"));
@@ -889,6 +908,12 @@ public class BridgeServer{
         }
 
         unit.aim(ax, ay);
+        // Non-rotating weapon mounts (for example the core units' forward weapons) fire along
+        // the unit's facing direction. The input lock skips DesktopInput.updateMovement, which
+        // normally turns the unit toward the mouse while shooting, so do it here as well.
+        if(unit.type.faceTarget){
+            unit.lookAt(ax, ay);
+        }
         unit.controlWeapons(true, shooting);
         player.mouseX = ax;
         player.mouseY = ay;
@@ -1114,8 +1139,13 @@ public class BridgeServer{
         Team team = player.team();
         String blockName = args.getString("block", "");
         Block block = blockName.isEmpty() ? null : Vars.content.block(blockName);
-        if(block == null || block == mindustry.content.Blocks.air){
+        if(block == null){
             fail(result, "找不到方块: " + blockName);
+            return false;
+        }
+        String blockError = placeBlockError(block);
+        if(blockError != null){
+            fail(result, blockError);
             return false;
         }
         int[] tilePos = tilePos(args);
@@ -1124,6 +1154,10 @@ public class BridgeServer{
             return false;
         }
         int rotation = Math.floorMod(args.getInt("rotation", 0), 4);
+        if(Vars.world == null){
+            fail(result, "当前没有载入地图");
+            return false;
+        }
         if(!Build.validPlace(block, team, tilePos[0], tilePos[1], rotation)){
             fail(result, "这个位置现在不能放 " + block.name + "（已有建筑、地形、核心范围或单位阻挡）");
             return false;
@@ -1138,10 +1172,69 @@ public class BridgeServer{
             Call.constructFinish(tile, block, unit, (byte)rotation, team, null);
             put(result, "message", str("已瞬间放置 " + block.name + " 于 (" + tilePos[0] + ", " + tilePos[1] + ")"));
         }else{
-            Call.beginPlace(unit, block, team, tilePos[0], tilePos[1], rotation, null);
-            put(result, "message", str("已开始建造 " + block.name + " 于 (" + tilePos[0] + ", " + tilePos[1] + ")"));
+            if(!unit.canBuild()){
+                fail(result, "当前玩家单位不能建造（不是建造单位或建造速度为 0）");
+                return false;
+            }
+            BuildPlan plan = new BuildPlan(tilePos[0], tilePos[1], rotation, block);
+            float buildRange = Vars.state != null && Vars.state.rules != null && Vars.state.rules.infiniteResources
+                ? Float.MAX_VALUE : unit.type.buildRange;
+            if(buildRange <= 0f){
+                fail(result, "当前规则/单位没有可用的建造范围");
+                return false;
+            }
+            if(!unit.within(plan, buildRange)){
+                fail(result, "目标超出玩家单位的建造范围（buildRange=" + Math.round(unit.type.buildRange) + "）。请先用 move 靠近，再 place。");
+                return false;
+            }
+            // Stop current movement/mining/shooting first. The actual build starts from the
+            // unit's BuildPlan queue: BuilderComp calls Call.beginPlace when the unit is in range
+            // and has the required resources. Calling Call.beginPlace directly only creates a
+            // ConstructBuild and leaves the unit with no plan.
+            clearCommandsOnMain();
+            block.onNewPlan(plan);
+            unit.addBuild(plan);
+            unit.updateBuilding(true);
+            try{
+                if(Vars.control != null && Vars.control.input != null){
+                    Vars.control.input.isBuilding = true;
+                }
+            }catch(Throwable ignored){
+            }
+            put(result, "message", str("已把 " + block.name + " 加入建造队列，位置 (" + tilePos[0] + ", " + tilePos[1] + ")。单位会在建造范围内开始施工。"));
         }
         return true;
+    }
+
+    private String placeBlockError(Block block){
+        if(Vars.state == null || Vars.state.rules == null){
+            return "当前不在游戏中";
+        }
+        if(block == null || block.isAir() || block == mindustry.content.Blocks.air){
+            return "不支持的方块：不能放置空气/空方块";
+        }
+        if(block instanceof ConstructBlock){
+            return "方块 " + block.name + " 是施工/内部方块，不能直接作为建筑放置";
+        }
+        // Match the player's build menu: internal/placeholder blocks (build1, build2, editor-only
+        // or logic-only blocks) are not in the right-hand build bar and must never be placeable
+        // through this action.
+        if(!block.placeablePlayer || block.category == null){
+            return "方块 " + block.name + " 不是玩家建造栏中的合法方块（内部/占位方块，不能在 place 中创建）";
+        }
+        if(!block.isVisible()){
+            return "方块 " + block.name + " 当前不在玩家建造栏中（隐藏或被禁用）";
+        }
+        if(!block.environmentBuildable() || !block.supportsEnv(Vars.state.rules.env)){
+            return "方块 " + block.name + " 不适用于当前星球/环境";
+        }
+        if(!block.unlockedNowHost()){
+            return "方块 " + block.name + " 尚未解锁，不能放置；请先在战役科技树中研究。";
+        }
+        if(!block.isPlaceable()){
+            return "方块 " + block.name + " 当前不可放置（被禁用或环境不支持）";
+        }
+        return null;
     }
 
     private boolean actBreak(JsonValue args, JsonValue result){

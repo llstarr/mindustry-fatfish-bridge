@@ -2,7 +2,7 @@
 
 ## v0.1.2 — 2026-12-19
 
-Extension npm/market metadata release. The Mindustry mod stays at 0.1.1.
+Extension npm/market metadata plus a Mindustry bridge non-instant place fix.
 
 ### Changed
 
@@ -15,7 +15,29 @@ Extension npm/market metadata release. The Mindustry mod stays at 0.1.1.
 - Extension `md_diag` build string now reports `0.1.2`.
 - Extension README now points npm/market users at the published package and uses
   repo-absolute links.
-- No tool, event, or API behavior changed.
+- `mod/mod.hjson` and bridge `/health` version bumped to `0.1.2` for the place fix.
+- The mod README documents the queued place/range behavior.
+- No other tool, event, or API behavior changed.
+
+### Fixed
+
+- Non-instant `place` now creates a `BuildPlan` and adds it to the player unit's build
+  queue instead of calling `Call.beginPlace` directly. The unit now constructs the block
+  itself; `unit.plans` shows the queued plan.
+- `place` now refuses targets outside the unit's build range, and stops current
+  movement/mining/shooting before queuing. It also re-enables building
+  (`unit.updateBuilding(true)` and build mode).
+- `place` now accepts only blocks available in the player's build menu: internal/placeholder
+  blocks such as `build1`/`air` and non-player-placeable blocks are rejected. In campaign
+  mode the block must be unlocked in the tech tree (`unlockedNowHost()`); sandbox/custom
+  games follow the game's build-menu unlock rules.
+- `/state` building entries and `/tiles` now show a construction plan as the target block
+  with `planned: true` (plus `constructing`/`deconstructing` and `progress`) instead of
+  exposing internal `build1`/`build2` names as if they were real buildings.
+- `shoot` now also turns `faceTarget` units toward the target via `unit.lookAt()`. The input
+  lock skips `DesktopInput.updateMovement`, which normally turns the unit while shooting; without
+  this, forward-firing core units such as alpha/gamma held `unit.shooting=true` but could not
+  fire unless already facing the target. Targets must still be inside the weapon's actual range.
 
 ## v0.1.1 — 2026-12-19
 
