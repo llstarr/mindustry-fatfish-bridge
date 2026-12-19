@@ -62,7 +62,7 @@ import java.util.concurrent.TimeUnit;
  */
 public class BridgeServer{
     public static final String SERVICE = "mindustry-bridge";
-    public static final String VERSION = "0.1.0";
+    public static final String VERSION = "0.1.1";
 
     private static final int DEFAULT_PORT = 8095;
     private static final int PORT_TRIES = 5;

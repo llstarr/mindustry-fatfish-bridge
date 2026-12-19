@@ -3,6 +3,7 @@
 给 Coopanion 的 [`cortico-world-mindustry`](../extension/) World 扩展用的 Java 模组。它在游戏进程内启动一个只绑定 `127.0.0.1` 的 HTTP JSON 服务，让桌宠可以读取本地单机 Mindustry 局面并控制玩家单位。
 
 - 测试版本：Mindustry Desktop **v8 build 160.8**（Windows 10/11 x64）
+- 平台限制：仅支持 Windows 桌面；不提供 Android `dexed` jar 或 iOS 构建
 - 编译目标：Java 17 字节码；游戏自身当前运行在 Java 25
 - 许可证：[AGPL-3.0-or-later](../LICENSE)
 
@@ -21,6 +22,18 @@
 5. 打开 `http://127.0.0.1:8095/health`，返回 `"service":"mindustry-bridge"` 即成功。8095 被占用时会自动尝试 8096–8099。
 
 模组默认只绑定 `127.0.0.1`，没有鉴权。**不要做端口转发、反向代理或暴露到公网。**
+
+## Mindustry 模组浏览器
+
+官方 [Anuken/MindustryMods](https://github.com/Anuken/MindustryMods) 是每 2 小时自动生成的列表，**不要提交 PR**。本模组按其规则发布：
+
+- GitHub 仓库需要 `mindustry-mod` topic（不要用 `mindustry-mod-v6/v7`）；
+- 根目录有有效的 `mod.hjson`（本仓库）；
+- Java 模组需要 GitHub Release 里有一个 `.jar` 附件；
+- 建议 Release 标题以 `[v160]` 结尾，匹配 160.x；没有匹配标签时游戏回退到最新 Release；
+- 发新 Release 时同步提高 `mod.hjson` 的 semver `version`。
+
+当前 `mod.hjson` 已包含 `repo: "llstarr/mindustry-fatfish-bridge"`。完整条件与上线步骤见根目录 [README](../README.md#mindustry-模组浏览器收录)。
 
 ## 构建
 
@@ -43,7 +56,7 @@ Copy-Item .\LICENSE .\build\LICENSE -Force
 jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 ```
 
-`mod.hjson` 的关键字段：`name`、`displayName`、`author`、`description`、`version: "0.1.0"`、`minGameVersion: "160"`、`main`（Java 主类）、`java: true`、`hidden: false`。
+`mod.hjson` 的关键字段：`name`、`displayName`、`author`、`description`、`version: "0.1.1"`、`minGameVersion: "160"`、`main`（Java 主类）、`repo`（`llstarr/mindustry-fatfish-bridge`）、`java: true`、`hidden: false`。
 
 ## HTTP API
 

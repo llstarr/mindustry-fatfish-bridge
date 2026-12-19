@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.1.1 — 2026-12-19
+
+Patch release for Mindustry Mod Browser metadata; no gameplay/API changes.
+
+### Changed
+
+- `mod/mod.hjson`:
+  - Added `repo: "llstarr/mindustry-fatfish-bridge"`.
+  - Bumped `version` to `0.1.1`.
+  - Clarified that the bridge is for Windows desktop, local single-player, and requires the
+    `cortico-world-mindustry` extension.
+- `extension/package.json` version bumped to `0.1.1` (code unchanged).
+- README and mod README now document the Mindustry Mod Browser rules: inclusion is automatic
+  through the `mindustry-mod` GitHub topic and a Release with a `.jar`; do **not** open a PR
+  against `Anuken/MindustryMods`. Recommend a Release title ending in `[v160]`.
+- Extension install script and API behavior unchanged.
+- Bridge `/health` and extension `md_diag` build strings now report `0.1.1`.
+- Added an explicit "Known limitations" section (Windows desktop only, no Android/iOS build,
+  local single-player/host only, event/memory limits).
+
+### Verified
+
+- `mod/build.ps1` rebuilds `mod/dist/mindustry-bridge.jar` from the new source.
+- Repository has no local paths or private contact details.
+
 ## v0.1.0 — 2026-12-19
 
 First public release.

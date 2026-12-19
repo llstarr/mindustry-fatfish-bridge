@@ -4,7 +4,7 @@
 
 > **English summary:** A Java mod for Mindustry plus a Coopanion World extension. The mod starts a loopback-only HTTP JSON bridge inside the game; the extension exposes `md_*` tools and events to the desktop pet. Tested with Mindustry 8 build 160.8 desktop and Coopanion 0.2.28 on Windows. No affiliation with Mindustry or Coopanion.
 
-当前版本：**v0.1.0**。许可证：[AGPL-3.0-or-later](LICENSE)。
+当前版本：**v0.1.1**。许可证：[AGPL-3.0-or-later](LICENSE)。
 
 ## 这是什么
 
@@ -96,6 +96,34 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 
 更多细节见 [`extension/README.md`](extension/README.md)。
 
+## Mindustry 模组浏览器收录
+
+本项目遵守 [Anuken/MindustryMods](https://github.com/Anuken/MindustryMods) 的自动收录规则。**不要向该仓库提交新增模组的 PR**：其 README 明确要求不要 PR，`mods.json` 每 2 小时由 GitHub Actions 自动生成。
+
+收录条件（以官方当前 README/生成器为准）：
+
+- 仓库公开、非模板、非归档，且最近有 push（生成器过滤 `pushed:>=2022-05-01`）。
+- 仓库设置 GitHub topic **`mindustry-mod`**（不要用 `mindustry-mod-v6` / `mindustry-mod-v7`，会被忽略）。
+- 根目录或 `assets/` 中存在有效的 `mod.json` / `mod.hjson`。
+- `minGameVersion` ≥ 136；Java 模组还要求 ≥ 154，除非显式设置 `legacyCompatible: true`。
+- 元数据中不能有脏话/不当词。
+- Java 模组必须有一个 GitHub Release，且 Release 中有一个 `.jar` 附件；游戏会优先选 `dexed*.jar`（安卓模板），桌面版普通 `.jar` 也可以。
+- 对 Java 模组，游戏默认下载**最新 Release**；如果 Release 标题末尾带 `[v160]`（或 `[v160.3]`），会生成按游戏版本匹配的 release 映射，优先选择匹配项。没有匹配项时会回退到最新 Release。
+- 更新检查依赖 `mod.hjson` 里的 **semver** `version`；发新 Release 时要同步改它，否则游戏不知道有更新。
+
+本仓库的发布约定：
+
+- `mod/mod.hjson` 的 `version` 是 `0.1.1`，`java: true`，`repo: "llstarr/mindustry-fatfish-bridge"`，`minGameVersion: "160"`。
+- Release 附件名应为 `mindustry-bridge.jar`（由 `mod/build.ps1` 生成）。
+- Release 标题建议以 `[v160]` 结尾，例如 `v0.1.1 — Mindustry 桥接模组 + Coopanion World 扩展 [v160]`；`v160` 后面的尾随空格会导致匹配失败。
+- 上面这些条件满足后，MindustryMods 的自动任务会把条目写进 `mods.json`；无需 fork 或 PR。
+
+上线步骤（维护者）：
+
+1. 在 GitHub 仓库 **Settings → Topics** 添加 `mindustry-mod`。
+2. push 新提交和 `v0.1.1` tag，创建 GitHub Release，上传 `mod/dist/mindustry-bridge.jar`，标题带上 `[v160]`。
+3. 等自动任务刷新（约 2 小时）后，在 [官方 mods.json](https://raw.githubusercontent.com/Anuken/MindustryMods/master/mods.json) 里确认 `llstarr/mindustry-fatfish-bridge`。
+
 ## 工具清单与参数
 
 扩展注册的名字前缀是 `md_`。所有工具回执都是 JSON 字符串；超长时会自动压缩并带 `truncated`/`note`。
@@ -165,6 +193,17 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 - 只直接控制玩家单位；不提供批量 RTS 编队命令，也不读取/发送游戏账号、聊天或云端数据。
 - 数据只在内存中：事件队列最多 400 条；没有把画面/局面写入磁盘的日志文件（Mindustry 自己的日志除外）。
 - 模组需要重启游戏才会加载；Coopanion 扩展需要重启 Coopanion 才会加载。扩展在 Mindustry 未重启时显示未连接是正常的。
+
+## 已知限制
+
+- **平台**：Windows 10/11 桌面。没有 Android `dexed` jar，也没有 iOS 构建；扩展的 `package.json` 也声明 `os: ["win32"]`。Mindustry 的模组浏览器在手机上可能仍会显示这个 Java 模组，但无法运行/可能导入失败。
+- **游戏版本**：联调过 Mindustry 160.8；其他 8.x/9.x 版本未验证。
+- **范围**：只面向本地单机/主机，不支持远程多人服务器。
+- **控制范围**：只直接控制玩家自己的单位，没有批量 RTS 编队命令。
+- **覆盖风险**：`new_game` 会覆盖当前局；移动/开火/采矿期间会临时屏蔽主人的键鼠移动输入。
+- **依赖**：模组本身没有游戏内容；需要 Coopanion 和 `cortico-world-mindustry` 扩展，桌宠才能实际读取/操作游戏。单独在 Mindustry 里安装只会启动本机 HTTP 服务。
+- **体积/历史**：事件只在内存中保留最近 400 条，不写历史文件；复杂地形下的寻路可能卡住。
+- **收录延迟**：Mindustry 模组浏览器依赖 GitHub topic 和 release，由官方任务约每 2 小时刷新一次，不是实时上架。
 
 ## 故障排查
 

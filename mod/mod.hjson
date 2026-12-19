@@ -1,9 +1,10 @@
 name: "mindustry-bridge"
 displayName: "Mindustry Bridge"
 author: "Coopanion contributors"
-description: "Local HTTP bridge for Coopanion/Cortico: lets the desktop pet read the local Mindustry game and control the player's unit."
-version: "0.1.0"
+description: "Local HTTP bridge for Coopanion/Cortico (Windows desktop). Lets the desktop pet read local single-player Mindustry state and control the player's unit. Requires the cortico-world-mindustry extension."
+version: "0.1.1"
 minGameVersion: "160"
 main: "coopanion.mindustrybridge.MindustryBridgeMod"
+repo: "llstarr/mindustry-fatfish-bridge"
 java: true
 hidden: false

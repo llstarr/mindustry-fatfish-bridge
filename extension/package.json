@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-mindustry",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "Mindustry bridge World for Coopanion/Cortico: read the local game state, command the player's unit, build/break, pause/resume and start maps via a local Mindustry mod.",
   "author": "Coopanion contributors",
