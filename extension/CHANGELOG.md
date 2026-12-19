@@ -10,6 +10,15 @@
   power/runtime status/missing inputs and turret shooting/ammo, plus top-level `powerGrids`.
   Detailed mode keeps up to 64 buildings (units/enemies remain capped at 24 unless `full:true`);
   default remains compact.
+- Fixed detailed `md_view` returning an empty `buildings` array when the response exceeded
+  the normal output budget; detailed now allows up to 48k chars, preserves buildings when
+  dropping other lists, and only truncates buildings progressively (with a note) if still
+  too large.
+- Power units are now explicit per-second fields on `powerGrids`: `producedPerSecond`,
+  `neededPerSecond`, `availablePerSecond`, `batteryUsedPerSecond`, `balancePerSecond`.
+  They replace the old per-tick `produced`/`needed`/`balance`; `satisfaction` includes
+  battery discharge and `balancePerSecond` is a window mean. Per-building `power` now also
+  exposes `usePerSecond`/`productionPerSecond`/`maxProductionPerSecond`.
 - Fixed bridge non-instant `break` by queueing a real breaking `BuildPlan` (range-checked), so
   the player unit actually demolishes; `instant:true` still works.
 - Added `rotatable` to buildings/buildPlans/tiles. `pneumatic-drill`, `graphite-press`, and

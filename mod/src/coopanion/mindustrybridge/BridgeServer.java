@@ -559,6 +559,7 @@ public class BridgeServer{
         JsonValue root = obj();
         put(root, "service", str(SERVICE));
         put(root, "version", str(VERSION));
+        put(root, "detailed", bool(detailed));
         GameState state = Vars.state;
         if(state == null){
             put(root, "error", str("game state unavailable"));
@@ -811,12 +812,19 @@ public class BridgeServer{
             JsonValue power = obj();
             put(power, "status", num(round3(building.power.status)));
             if(building.power.graph != null) put(power, "grid", num((long)building.power.graph.getID()));
+            if(block.consPower != null && block.consPower.usage > 0.0001f){
+                put(power, "use", num(round3(block.consPower.usage)));
+                put(power, "usePerSecond", num(round3(block.consPower.usage * 60f)));
+            }
             float production = building.getPowerProduction();
             if(block instanceof PowerGenerator generator){
                 put(power, "production", num(round3(production)));
+                put(power, "productionPerSecond", num(round3(production * 60f)));
                 put(power, "maxProduction", num(round3(generator.powerProduction)));
+                put(power, "maxProductionPerSecond", num(round3(generator.powerProduction * 60f)));
             }else if(production > 0.0001f){
                 put(power, "production", num(round3(production)));
+                put(power, "productionPerSecond", num(round3(production * 60f)));
             }
             if(block.consPower != null && block.consPower.buffered){
                 JsonValue storage = obj();
@@ -885,10 +893,15 @@ public class BridgeServer{
         JsonValue arr = arr();
         for(PowerGraph graph : graphs.values()){
             JsonValue out = obj();
+            float producedPerSecond = graph.getLastScaledPowerIn() * 60f;
+            float neededPerSecond = graph.getLastScaledPowerOut() * 60f;
+            float availablePerSecond = graph.getLastPowerProduced() * 60f;
             put(out, "id", num((long)graph.getID()));
-            put(out, "produced", num(round3(graph.getLastScaledPowerIn())));
-            put(out, "needed", num(round3(graph.getLastScaledPowerOut())));
-            put(out, "balance", num(round3(graph.getPowerBalance())));
+            put(out, "producedPerSecond", num(round3(producedPerSecond)));
+            put(out, "neededPerSecond", num(round3(neededPerSecond)));
+            put(out, "availablePerSecond", num(round3(availablePerSecond)));
+            put(out, "batteryUsedPerSecond", num(round3(Math.max(0f, availablePerSecond - producedPerSecond))));
+            put(out, "balancePerSecond", num(round3(graph.getPowerBalance() * 60f)));
             put(out, "satisfaction", num(round3(graph.getSatisfaction())));
             put(out, "stored", num(round3(graph.getLastPowerStored())));
             put(out, "capacity", num(round3(graph.getLastCapacity())));

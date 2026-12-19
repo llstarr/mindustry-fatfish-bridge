@@ -426,22 +426,47 @@ function create(ctx) {
 
   /** 保证回执永远是合法 JSON；超长时丢列表、丢资源明细，最后只留局面摘要。 */
   function fit(payload) {
-    const limit = Math.max(2000, Number(cfg().maxChars) || 12000)
+    const state = payload?.state
+    const configuredLimit = Math.max(2000, Number(cfg().maxChars) || 12000)
+    const detailed = state?.detailed === true || (Array.isArray(state?.buildings) && state.buildings.some((b) => b && (b.status !== undefined || b.items !== undefined || b.power !== undefined || b.missing !== undefined)))
+    // detailed is explicitly opt-in; allow it to grow to tens of KB, but do not silently
+    // throw away the building list when it is over the normal compact-state budget.
+    const limit = detailed ? Math.max(configuredLimit, 48000) : configuredLimit
     if (Array.isArray(payload?.tiles) && payload.tiles.length > 256) {
       payload = { ...payload, tiles: payload.tiles.slice(0, 256), tilesTruncated: true, note: '地块太多，只回前 256 个；缩小 r 再看' }
     }
     let text = JSON.stringify(payload)
     if (text.length <= limit) return text
 
-    const state = payload?.state
     if (state && typeof state === 'object') {
       if (Array.isArray(state.units)) state.units = []
       if (Array.isArray(state.enemies)) state.enemies = []
-      if (Array.isArray(state.buildings)) state.buildings = []
-      if (state.core && state.core.items) state.core.items = {}
-      if (state.resources) state.resources = {}
+      if (!detailed) {
+        if (Array.isArray(state.buildings)) state.buildings = []
+        if (state.core && state.core.items) state.core.items = {}
+        if (state.resources) state.resources = {}
+      }
       text = JSON.stringify(payload)
       if (text.length <= limit) return text
+
+      if (detailed) {
+        if (state.core && state.core.items) state.core.items = {}
+        if (state.resources) state.resources = {}
+        text = JSON.stringify(payload)
+        if (text.length <= limit) return text
+
+        if (Array.isArray(state.buildings) && state.buildings.length > 0) {
+          const total = state.buildings.length
+          for (const n of [48, 32, 24, 16, 8, 4, 2, 1]) {
+            if (state.buildings.length <= n) continue
+            state.buildings = state.buildings.slice(0, n)
+            state.buildingsTruncated = true
+            state.note = `detailed 回执超过 ${limit} 字符：只保留前 ${n}/${total} 栋建筑详情；可提高 worlds.mindustry.maxChars 或缩小观察范围`
+            text = JSON.stringify(payload)
+            if (text.length <= limit) return text
+          }
+        }
+      }
     }
 
     const head = { ...payload }

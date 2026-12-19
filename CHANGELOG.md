@@ -24,9 +24,20 @@ validation, plan-display, and shoot fixes from the previous local commit.
   are emitted only when relevant: `items`/`itemTotal`/`itemCapacity`,
   `liquids`/`liquidTotal`/`liquidCapacity`, `enabled`/`status`/`working`/`efficiency`/
   `progress`/`warmup`, turret `shooting`/`ammo`/`ammoTotal`/`maxAmmo`, `missing`, and
-  `power` (`status`, `grid`, `production`, `maxProduction`, battery `storage`). Top-level
-  `powerGrids[]` reports per-grid produced/needed/balance/satisfaction/stored/capacity and
-  counts. Default `/state` remains compact.
+  `power` (`status`, `grid`, `use`/`usePerSecond`, `production`/`productionPerSecond`,
+  `maxProduction`/`maxProductionPerSecond`, battery `storage`). Top-level `powerGrids[]`
+  reports per-second `producedPerSecond` (generators only), `neededPerSecond`,
+  `availablePerSecond` (including battery discharge), `batteryUsedPerSecond`,
+  `balancePerSecond` (60-sample window mean), `satisfaction`, absolute `stored`/`capacity`
+  and counts. The old produced/needed fields were actually per tick; they are replaced by
+  explicit per-second names. `satisfaction` uses available power, so it can be 1 while
+  generator production is below demand. Default `/state` remains compact and includes a
+  top-level `detailed` boolean.
+- Fixed `md_view detailed=true` returning `buildings: []` for large bases: the extension's
+  output-size fallback used to delete the entire building list. Detailed responses now get a
+  48k-character budget, preserve building details when dropping other lists, and only
+  progressively truncate `buildings` (with `buildingsTruncated`/`note`) as a last resort;
+  non-detailed responses keep the compact 24-item limit.
 - `working` for power generators is based on actual `getPowerProduction()` (so a sandbox
   `power-source` counts as working even if its HUD `status` reads `noInput`); combustion
   generators report missing `fuel` when idle.
