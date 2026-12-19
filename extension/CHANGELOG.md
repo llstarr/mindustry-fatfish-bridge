@@ -2,10 +2,10 @@
 
 ## 0.1.3 — 2026-12-19
 
-- Fixed `powerGrids[].availablePerSecond` normalization: it uses `Time.delta` before
-  converting per-frame `getLastPowerProduced()` to per-second, so it no longer drops at high
-  frame rates. `availablePerSecond` includes battery discharge; `balancePerSecond` remains a
-  window mean.
+- Fixed `powerGrids[].availablePerSecond`/`batteryUsedPerSecond`: they are derived from
+  last-tick produced/needed and `satisfaction` instead of raw `getLastPowerProduced()` plus
+  the current frame delta. Available is clamped to demand, and battery use can no longer
+  exceed demand (previously a high-FPS query could report battery use > needed).
 - Added `rotationRole` to block/building details: `player` for rotatable blocks, `fixed` for
   non-rotatable ones, and `internal-routing` for `overflow-gate`/`underflow-gate`. Their
   `rotation` field is an internal routing bitmask that can change during operation; it is

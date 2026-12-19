@@ -7,7 +7,6 @@ import arc.math.Mathf;
 import arc.math.geom.Vec2;
 import arc.struct.Seq;
 import arc.util.Log;
-import arc.util.Time;
 import arc.util.serialization.JsonReader;
 import arc.util.serialization.JsonValue;
 import arc.util.serialization.JsonWriter;
@@ -900,17 +899,21 @@ public class BridgeServer{
             JsonValue out = obj();
             float producedPerSecond = graph.getLastScaledPowerIn() * 60f;
             float neededPerSecond = graph.getLastScaledPowerOut() * 60f;
-            // getLastPowerProduced() is raw per-frame (scaled by Time.delta); divide by the
-            // frame delta before converting to per-second, unlike getLastScaledPowerIn/Out.
-            float frameDelta = Time.delta > 0.0001f ? Time.delta : 1f;
-            float availablePerSecond = graph.getLastPowerProduced() / frameDelta * 60f;
+            float satisfaction = graph.getSatisfaction();
+            // lastPowerProduced is a raw per-frame value and cannot be converted safely with
+            // the *current* Time.delta (the frame delta may differ from the update frame).
+            // Reconstruct available power from last-tick production/demand and satisfaction.
+            float availablePerSecond = producedPerSecond;
+            if(neededPerSecond > producedPerSecond){
+                availablePerSecond = Math.max(producedPerSecond, Math.min(neededPerSecond, satisfaction * neededPerSecond));
+            }
             put(out, "id", num((long)graph.getID()));
             put(out, "producedPerSecond", num(round3(producedPerSecond)));
             put(out, "neededPerSecond", num(round3(neededPerSecond)));
             put(out, "availablePerSecond", num(round3(availablePerSecond)));
             put(out, "batteryUsedPerSecond", num(round3(Math.max(0f, availablePerSecond - producedPerSecond))));
             put(out, "balancePerSecond", num(round3(graph.getPowerBalance() * 60f)));
-            put(out, "satisfaction", num(round3(graph.getSatisfaction())));
+            put(out, "satisfaction", num(round3(satisfaction)));
             put(out, "stored", num(round3(graph.getLastPowerStored())));
             put(out, "capacity", num(round3(graph.getLastCapacity())));
             put(out, "producers", num((long)(graph.producers != null ? graph.producers.size : 0)));

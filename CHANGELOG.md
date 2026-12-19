@@ -7,11 +7,14 @@ validation, plan-display, and shoot fixes from the previous local commit.
 
 ### Fixed (power available units and overflow-gate rotation)
 
-- `powerGrids[].availablePerSecond` was wrong when frame delta differed from 1:
-  `PowerGraph.getLastPowerProduced()` is raw **per-frame**, unlike
-  `getLastScaledPowerIn/Out`. It is now normalized by `arc.util.Time.delta` before the x60
-  conversion. With generator output 180/s, demand 108/s, and no battery use it now reports
-  ~180/s instead of a frame-rate-dependent 64/s.
+- `powerGrids[].availablePerSecond`/`batteryUsedPerSecond` were derived from
+  `PowerGraph.getLastPowerProduced()`, a raw per-frame value that cannot safely be converted
+  with the *current* `Time.delta` (the query may run on a different frame). They are now
+  derived from last-tick `producedPerSecond`/`neededPerSecond` and `satisfaction`: when demand
+  exceeds generation, available is `min(needed, satisfaction * needed)` clamped to at least
+  production, and `batteryUsed = max(0, available - produced)`. Therefore
+  `batteryUsedPerSecond` can never exceed `neededPerSecond`; with producer 180/s and demand
+  108/s it is 0 and available is 180/s.
 - Added `rotationRole` (`player`/`fixed`/`internal-routing`). `overflow-gate` and
   `underflow-gate` remain `rotatable:false, lockRotation:true` in 160.8 (their class never
   sets `rotate`); their building `rotation` field is actually an internal side-routing
