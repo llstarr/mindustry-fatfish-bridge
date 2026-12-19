@@ -1,0 +1,41 @@
+{
+  "name": "cortico-world-mindustry",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Mindustry bridge World for Coopanion/Cortico: read the local game state, command the player's unit, build/break, pause/resume and start maps via a local Mindustry mod.",
+  "author": "Coopanion contributors",
+  "license": "AGPL-3.0-or-later",
+  "main": "./index.js",
+  "keywords": [
+    "cortico-world",
+    "coopanion",
+    "cortico",
+    "mindustry",
+    "game"
+  ],
+  "os": [
+    "win32"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "cortico": {
+    "kind": "world",
+    "api": 6,
+    "displayName": "Mindustry（桥接）",
+    "description": "通过本机 Mindustry Bridge 模组读取局面、移动/瞄准/开采、放置和拆除方块、暂停/继续、开新局。",
+    "webUiClient": "dist/webui.js",
+    "tags": [
+      "game",
+      "external-setup",
+      "experimental"
+    ]
+  },
+  "files": [
+    "index.js",
+    "dist/",
+    "ENV_PROMPT.md",
+    "README.md",
+    "LICENSE"
+  ]
+}

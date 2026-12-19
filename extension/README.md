@@ -1,0 +1,114 @@
+# cortico-world-mindustry（Coopanion World 扩展）
+
+把游戏内 [Mindustry Bridge 模组](../mod/) 的本机 HTTP JSON 接口翻成 Coopanion 桌宠可调用的 `md_*` 工具和事件。
+
+- 依赖：Coopanion **0.2.28**（World API 6）已联调；其他兼容 API 6 的版本未验证。
+- 平台：Windows 10/11 x64；扩展的 `package.json` 声明 `os: ["win32"]`。
+- 游戏：Mindustry Desktop **v8 build 160.8**（需先安装并加载 `mindustry-bridge.jar`）。
+- 无 npm 依赖，直接使用 Coopanion 自带的 Node。
+- 许可证：[AGPL-3.0-or-later](../LICENSE)；配置项在 `worlds.mindustry.*`。
+
+## 安装
+
+### 方式一：脚本
+
+```powershell
+powershell -ExecutionPolicy Bypass -File ..\scripts\install-extension.ps1 `
+  -ExtensionsDir "<Coopanion 安装目录>\data\extensions"
+```
+
+脚本做三件事：复制本目录到 `<ExtensionsDir>\local\cortico-world-mindustry`；把
+`"cortico-world-mindustry": "file:local/cortico-world-mindustry"` 登记到
+`<ExtensionsDir>\package.json` 的 `dependencies`；建立
+`<ExtensionsDir>\node_modules\cortico-world-mindustry` 的目录链接。它不修改 Coopanion 的运行配置。
+
+### 方式二：手动
+
+1. 复制本目录到 `<Coopanion 安装目录>\data\extensions\local\cortico-world-mindustry`。
+2. 编辑 `<Coopanion 安装目录>\data\extensions\package.json`，在 `dependencies` 中加：
+
+   ```json
+   "cortico-world-mindustry": "file:local/cortico-world-mindustry"
+   ```
+
+3. 建立链接（Windows PowerShell）：
+
+   ```powershell
+   New-Item -ItemType Junction `
+     -Path "<Coopanion 安装目录>\data\extensions\node_modules\cortico-world-mindustry" `
+     -Target "<Coopanion 安装目录>\data\extensions\local\cortico-world-mindustry"
+   ```
+
+   或者用该目录可用的 pnpm 执行 `pnpm install`（按 `file:local/...` 解析）。
+
+4. **完全重启 Coopanion**。
+5. 在 World / 扩展页启用 **Mindustry（桥接）**（`worlds.mindustry.enabled = true`）。
+6. 在「Mindustry（桥接）」页确认「桥接连接」为已连接；连接不上时先让桌宠调 `md_diag`。
+
+Windows 的 Program Files 目录可能需要管理员权限；没有权限时可以先复制到可写目录再让管理员合并。扩展文件变更后需要重启 Coopanion 才会加载新版本（World 不热加载）。
+
+## 工具
+
+| 工具 | 参数 | 作用 |
+|---|---|---|
+| `md_view` | `full?: boolean` | 读局面；默认列表截断到 24 条，`full=true` 取完整列表 |
+| `md_act` | `action` + 参数 | 执行一个动作，返回动作结果与最新局面 |
+| `md_wait` | `seconds?: 1–20`、`until?: string` | 等一个游戏事件；`until` 可为 `wave`/`game_over`/`world_load`/`core_low`/`player_dead`/`state`/`move_arrived`/`target_lost`/`any` |
+| `md_tiles` | `cx?`、`cy?`、`r?: 1–16` | 读局部地块 |
+| `md_maps` | 无 | 列出地图与模式 |
+| `md_diag` | 无 | 连接诊断（端口、`/health`、配置） |
+
+### `md_act` 动作
+
+| `action` | 参数 | 说明 |
+|---|---|---|
+| `move` | `x`,`y` 或 `tx`,`ty` | 移动玩家单位；到达时推 `move_arrived` |
+| `stop` | 无 | 停止移动/开火/采矿并释放输入锁 |
+| `shoot` | `target`（敌方单位 id）或 `x`,`y`/`tx`,`ty`；`on?: boolean` | 瞄准并开火；`on:false` 停火 |
+| `mine` | `tx`,`ty` | 开采地块 |
+| `place` | `block`,`tx`,`ty`；`rotation?: 0–3`；`instant?: boolean` | 放置方块；`instant` 跳过施工 |
+| `break` | `tx`,`ty`；`instant?: boolean` | 拆除方块 |
+| `pause` / `resume` | 无 | 暂停/继续；多人联机时拒绝 |
+| `wave` | 无 | 手动触发下一波 |
+| `new_game` | `map`；`mode?: survival / sandbox / attack` | 开新局；**覆盖当前局** |
+
+`x`/`y` 是世界坐标，`tx`/`ty` 是地块坐标（1 格 = 8 世界单位）。完整说明与参数示例见根目录 [README](../README.md)。
+
+## 事件
+
+扩展把模组事件转成：
+
+- `mindustry.wave`：新波次（带波次、核心血量）
+- `mindustry.game_over`：本局结束
+- `mindustry.world`：地图加载
+- `mindustry.state`：进出主菜单
+- `mindustry.attention`：核心血量低于 30% 或玩家单位死亡
+
+`move_arrived`、`target_lost` 等可通过 `md_wait` 等待，不一定推成独立事件。
+
+## 配置
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `worlds.mindustry.baseUrl` | 空 | 留空自动发现；可填 `http://127.0.0.1:8095` |
+| `worlds.mindustry.pollSeconds` | 2 | 事件轮询间隔 1–30 秒 |
+| `worlds.mindustry.watch` | true | 是否主动推送事件 |
+| `worlds.mindustry.timeoutMs` | 5000 | HTTP 超时 |
+| `worlds.mindustry.maxChars` | 12000 | 单次回执上限 |
+
+端口：模组默认 8095，占用时 8096–8099；扩展自动发现端点文件并扫描 8095–8099。使用自定义端口时请填 `baseUrl`。
+
+## 故障排查
+
+- **未连接**：Mindustry 是否完全重启并在 Mods 里启用了 Mindustry Bridge？访问 `<base>/health` 看 8095–8099；看 `%LOCALAPPDATA%\MindustryBridge\endpoints\`；让桌宠跑 `md_diag`。
+- **工具不存在**：Coopanion 是否重启？World 是否启用（`worlds.mindustry.enabled`）？
+- **动作失败**：先 `md_view` 看 `game.state`、`player`；`place`/`break` 先 `md_tiles` 看地块；游戏暂停或窗口失焦自动暂停时先 `resume`。
+- **改了文件没生效**：扩展/模组代码需要重启对应进程；配置项是热读的。
+- **Coopanion 升级后目录变化**：以当前版本文档/扩展页为准；本说明按 0.2.28 编写。
+
+## 安全
+
+- 只连接 `127.0.0.1` 的桥接，不要暴露公网。
+- 只面向本地单机/主机；`new_game` 会覆盖当前局，调用前先问主人/保存。
+- 移动/开火/采矿期间会临时屏蔽主人对玩家单位的键鼠移动输入；`stop` 释放。
+- 完整安全说明见根目录 [README](../README.md#安全与边界)。

@@ -1,0 +1,1360 @@
+package coopanion.mindustrybridge;
+
+import arc.Core;
+import arc.func.Boolp;
+import arc.math.Mathf;
+import arc.math.geom.Vec2;
+import arc.struct.Seq;
+import arc.util.Log;
+import arc.util.serialization.JsonReader;
+import arc.util.serialization.JsonValue;
+import arc.util.serialization.JsonWriter;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import mindustry.Vars;
+import mindustry.ai.ControlPathfinder;
+import mindustry.core.GameState;
+import mindustry.game.Gamemode;
+import mindustry.game.Rules;
+import mindustry.game.Team;
+import mindustry.game.Teams.TeamData;
+import mindustry.gen.Building;
+import mindustry.gen.Call;
+import mindustry.gen.Groups;
+import mindustry.gen.Player;
+import mindustry.gen.Unit;
+import mindustry.maps.Map;
+import mindustry.type.Item;
+import mindustry.type.UnitType;
+import mindustry.world.Block;
+import mindustry.world.Build;
+import mindustry.world.Tile;
+import mindustry.world.blocks.storage.CoreBlock.CoreBuild;
+import mindustry.world.modules.ItemModule;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Localhost JSON bridge for Mindustry.
+ *
+ * The HTTP server runs on its own daemon threads. Every read or write of mindustry.Vars is
+ * posted to the game thread with Core.app.post and awaited by the request thread, so the
+ * game's state is never mutated from an HTTP thread. The only exception is the event ring,
+ * which is synchronized.
+ */
+public class BridgeServer{
+    public static final String SERVICE = "mindustry-bridge";
+    public static final String VERSION = "0.1.0";
+
+    private static final int DEFAULT_PORT = 8095;
+    private static final int PORT_TRIES = 5;
+    private static final long STATE_TIMEOUT_MS = 5000L;
+    private static final long ACTION_TIMEOUT_MS = 8000L;
+    private static final int MAX_BODY = 1024 * 1024;
+    private static final int MAX_EVENTS = 400;
+    private static final int MAX_LIST = 64;
+    private static final int MAX_CORES = 16;
+    private static final float NEARBY_RADIUS = 900f;
+    private static final float ARRIVE_DISTANCE = 12f;
+
+    private final Object eventLock = new Object();
+    private final ArrayDeque<BridgeEvent> events = new ArrayDeque<>();
+    private long eventSeq = 0L;
+
+    private HttpServer http;
+    private ExecutorService executor;
+    private int port;
+    private Path endpointFile;
+    private volatile boolean running = false;
+
+    // ---- main-thread control state -------------------------------------------------------
+    private volatile boolean botControl = false;
+    private final Boolp inputLock = () -> botControl;
+    private Vec2 moveTarget;
+    private int shootTargetId = -1;
+    private boolean shootAtPoint = false;
+    private float shootX, shootY;
+    private boolean shooting = false;
+    private boolean aimActive = false;
+    private Tile mineTarget;
+    private boolean coreLowNotified = false;
+    private boolean playerDeadNotified = false;
+    private boolean playerWasAlive = false;
+
+    private static final class BridgeEvent{
+        final long seq;
+        final String type;
+        final String ts;
+        final String dataJson;
+
+        BridgeEvent(long seq, String type, String ts, String dataJson){
+            this.seq = seq;
+            this.type = type;
+            this.ts = ts;
+            this.dataJson = dataJson;
+        }
+    }
+
+    // ---- lifecycle -----------------------------------------------------------------------
+
+    public void start() throws IOException{
+        int base = configuredPort();
+        IOException last = null;
+        for(int i = 0; i < PORT_TRIES; i++){
+            int candidate = base + i;
+            try{
+                HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", candidate), 0);
+                ExecutorService pool = Executors.newFixedThreadPool(2, r -> {
+                    Thread thread = new Thread(r, "mindustry-bridge-http");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+                server.setExecutor(pool);
+                register(server);
+                server.start();
+                this.http = server;
+                this.executor = pool;
+                this.port = candidate;
+                this.running = true;
+                writeEndpoint();
+                Log.info("[mindustry-bridge] listening on 127.0.0.1:@", candidate);
+                return;
+            }catch(IOException e){
+                last = e;
+                try{
+                    if(http != null) http.stop(0);
+                }catch(Throwable ignored){
+                }
+            }
+        }
+        throw last != null ? last : new IOException("no free port for mindustry-bridge");
+    }
+
+    private void register(HttpServer server){
+        server.createContext("/health", exchange -> respond(exchange, () -> onMain(this::healthJson, STATE_TIMEOUT_MS)));
+        server.createContext("/state", exchange -> respond(exchange, () -> onMain(this::snapshotJson, STATE_TIMEOUT_MS)));
+        server.createContext("/events", exchange -> respond(exchange, () -> eventsJson(queryOf(exchange))));
+        server.createContext("/act", this::handleAct);
+        server.createContext("/maps", exchange -> respond(exchange, () -> onMain(this::mapsJson, STATE_TIMEOUT_MS)));
+        server.createContext("/tiles", exchange -> {
+            String query = queryOf(exchange);
+            respond(exchange, () -> onMain(() -> tilesJson(query), STATE_TIMEOUT_MS));
+        });
+    }
+
+    public void stop(){
+        running = false;
+        clearCommandsNoGame();
+        if(endpointFile != null){
+            try{
+                Files.deleteIfExists(endpointFile);
+            }catch(Throwable ignored){
+            }
+        }
+        if(http != null){
+            try{
+                http.stop(0);
+            }catch(Throwable ignored){
+            }
+            http = null;
+        }
+        if(executor != null){
+            executor.shutdownNow();
+            executor = null;
+        }
+    }
+
+    private static int configuredPort(){
+        String raw = System.getProperty("mindustry.bridge.port");
+        if(raw == null || raw.isEmpty()) raw = System.getenv("MINDUSTRY_BRIDGE_PORT");
+        if(raw != null && !raw.isEmpty()){
+            try{
+                int p = Integer.parseInt(raw.trim());
+                if(p > 0 && p < 65536) return p;
+            }catch(NumberFormatException ignored){
+            }
+        }
+        return DEFAULT_PORT;
+    }
+
+    private static Path endpointDir(){
+        String local = System.getenv("LOCALAPPDATA");
+        if(local == null || local.isEmpty()){
+            local = Path.of(System.getProperty("user.home"), "AppData", "Local").toString();
+        }
+        return Path.of(local, "MindustryBridge", "endpoints");
+    }
+
+    private void writeEndpoint(){
+        try{
+            Path dir = endpointDir();
+            Files.createDirectories(dir);
+            endpointFile = dir.resolve("mindustry-" + ProcessHandle.current().pid() + ".json");
+            JsonValue meta = obj();
+            put(meta, "service", str(SERVICE));
+            put(meta, "version", str(VERSION));
+            put(meta, "port", num((long)port));
+            put(meta, "pid", num(ProcessHandle.current().pid()));
+            put(meta, "role", str(role()));
+            put(meta, "startedAt", str(Instant.now().toString()));
+            Files.writeString(endpointFile, json(meta), StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
+        }catch(Throwable t){
+            Log.warn("[mindustry-bridge] could not write endpoint file", t);
+        }
+    }
+
+    private String role(){
+        try{
+            if(Vars.net != null && Vars.net.client()) return "client";
+            if(Vars.net != null && Vars.net.active()) return "host";
+        }catch(Throwable ignored){
+        }
+        return Vars.headless ? "server" : "singleplayer";
+    }
+
+    // ---- HTTP plumbing -------------------------------------------------------------------
+
+    private <T> T onMain(Callable<T> call, long timeoutMs) throws Exception{
+        if(Core.app == null) throw new IllegalStateException("Mindustry application is not running");
+        CompletableFuture<T> future = new CompletableFuture<>();
+        Core.app.post(() -> {
+            try{
+                future.complete(call.call());
+            }catch(Throwable t){
+                future.completeExceptionally(t);
+            }
+        });
+        return future.get(timeoutMs, TimeUnit.MILLISECONDS);
+    }
+
+    private void respond(HttpExchange exchange, Callable<String> call){
+        try{
+            String body = call.call();
+            writeJson(exchange, 200, body);
+        }catch(Throwable t){
+            Log.err("[mindustry-bridge] request failed: @", exchange.getRequestURI());
+            Log.err(t);
+            try{
+                writeJson(exchange, 500, errorJson("internal error: " + message(t)));
+            }catch(Throwable ignored){
+            }
+        }finally{
+            exchange.close();
+        }
+    }
+
+    private void handleAct(HttpExchange exchange){
+        try{
+            String body = readBody(exchange);
+            if(body.trim().isEmpty()){
+                writeJson(exchange, 400, errorJson("empty body"));
+                return;
+            }
+            JsonValue request;
+            try{
+                request = new JsonReader().parse(body);
+            }catch(Throwable t){
+                writeJson(exchange, 400, errorJson("invalid JSON: " + message(t)));
+                return;
+            }
+            String response = onMain(() -> executeAction(request), ACTION_TIMEOUT_MS);
+            writeJson(exchange, 200, response);
+        }catch(Throwable t){
+            Log.err("[mindustry-bridge] /act failed", t);
+            try{
+                writeJson(exchange, 500, errorJson("internal error: " + message(t)));
+            }catch(Throwable ignored){
+            }
+        }finally{
+            exchange.close();
+        }
+    }
+
+    private static String readBody(HttpExchange exchange) throws IOException{
+        try(InputStream in = exchange.getRequestBody()){
+            byte[] bytes = in.readAllBytes();
+            if(bytes.length > MAX_BODY) throw new IOException("request body too large");
+            return new String(bytes, StandardCharsets.UTF_8);
+        }
+    }
+
+    private static void writeJson(HttpExchange exchange, int status, String body) throws IOException{
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        exchange.sendResponseHeaders(status, bytes.length);
+        try(OutputStream out = exchange.getResponseBody()){
+            out.write(bytes);
+        }
+    }
+
+    private static String errorJson(String message){
+        JsonValue out = obj();
+        put(out, "ok", bool(false));
+        put(out, "error", str(message));
+        return json(out);
+    }
+
+    private static String queryOf(HttpExchange exchange){
+        String query = exchange.getRequestURI().getRawQuery();
+        return query == null ? "" : query;
+    }
+
+    private static String queryParam(String query, String name){
+        if(query == null || query.isEmpty()) return null;
+        for(String part : query.split("&")){
+            int eq = part.indexOf('=');
+            String key = eq < 0 ? part : part.substring(0, eq);
+            if(!key.equals(name)) continue;
+            String value = eq < 0 ? "" : part.substring(eq + 1);
+            return URLDecoder.decode(value, StandardCharsets.UTF_8);
+        }
+        return null;
+    }
+
+    private static int queryInt(String query, String name, int fallback){
+        String raw = queryParam(query, name);
+        if(raw == null) return fallback;
+        try{
+            return Integer.parseInt(raw.trim());
+        }catch(NumberFormatException e){
+            return fallback;
+        }
+    }
+
+    // ---- events --------------------------------------------------------------------------
+
+    public void onWave(){
+        if(Vars.state == null || !Vars.state.isGame() || Vars.player == null) return;
+        JsonValue data = obj();
+        put(data, "wave", num((long)Vars.state.wave));
+        put(data, "enemies", num((long)Vars.state.enemies));
+        addCoreHealth(data, Vars.player.team());
+        pushEvent("wave", data);
+    }
+
+    public void onGameOver(Team winner){
+        JsonValue data = obj();
+        put(data, "winner", str(winner != null ? winner.name : "unknown"));
+        put(data, "won", bool(Vars.player != null && winner == Vars.player.team()));
+        put(data, "wave", num((long)(Vars.state != null ? Vars.state.wave : 0)));
+        pushEvent("game_over", data);
+        clearCommandsOnMain();
+    }
+
+    public void onStateChange(GameState.State from, GameState.State to){
+        // Do not push every background-focus pause/resume: switching windows toggles
+        // paused<->playing constantly and would flood the event ring. Menu transitions are
+        // useful; the live paused/playing state is already in /state.
+        if(from == GameState.State.menu || to == GameState.State.menu){
+            JsonValue data = obj();
+            put(data, "from", str(from != null ? from.name() : "unknown"));
+            put(data, "to", str(to != null ? to.name() : "unknown"));
+            pushEvent("state", data);
+        }
+        if(to == GameState.State.menu) clearCommandsOnMain();
+    }
+
+    public void onWorldLoad(){
+        clearCommandsOnMain();
+        coreLowNotified = false;
+        playerDeadNotified = false;
+        playerWasAlive = false;
+        // WorldLoadEvent fires before World.loadMap assigns state.map; read the map on the next
+        // main-thread turn so the event carries the real map name and size.
+        Core.app.post(this::emitWorldLoad);
+    }
+
+    private void emitWorldLoad(){
+        if(!running) return;
+        JsonValue data = obj();
+        GameState state = Vars.state;
+        if(state != null){
+            put(data, "map", str(safeMapName(state)));
+            put(data, "mode", str(state.rules != null && state.rules.editor ? "editor" : "game"));
+        }
+        put(data, "width", num((long)(Vars.world != null ? Vars.world.width() : 0)));
+        put(data, "height", num((long)(Vars.world != null ? Vars.world.height() : 0)));
+        pushEvent("world_load", data);
+    }
+
+    private void pushEvent(String type, JsonValue data){
+        String dataJson = json(data == null ? obj() : data);
+        String ts = Instant.now().toString();
+        synchronized(eventLock){
+            BridgeEvent event = new BridgeEvent(++eventSeq, type, ts, dataJson);
+            events.addLast(event);
+            while(events.size() > MAX_EVENTS) events.removeFirst();
+        }
+    }
+
+    private long lastSeq(){
+        synchronized(eventLock){
+            return eventSeq;
+        }
+    }
+
+    private String eventsJson(String query){
+        long since = 0L;
+        String raw = queryParam(query, "since");
+        if(raw != null){
+            try{
+                since = Math.max(0L, Long.parseLong(raw.trim()));
+            }catch(NumberFormatException ignored){
+            }
+        }
+        JsonValue root = obj();
+        JsonValue list = arr();
+        long last;
+        synchronized(eventLock){
+            last = eventSeq;
+            for(BridgeEvent event : events){
+                if(event.seq <= since) continue;
+                JsonValue item = obj();
+                put(item, "seq", num(event.seq));
+                put(item, "type", str(event.type));
+                put(item, "ts", str(event.ts));
+                try{
+                    put(item, "data", new JsonReader().parse(event.dataJson));
+                }catch(Throwable t){
+                    put(item, "data", obj());
+                }
+                list.addChild(item);
+            }
+        }
+        put(root, "last_seq", num(last));
+        put(root, "events", list);
+        return json(root);
+    }
+
+    // ---- state snapshots -----------------------------------------------------------------
+
+    private String healthJson(){
+        JsonValue root = obj();
+        put(root, "service", str(SERVICE));
+        put(root, "version", str(VERSION));
+        put(root, "pid", num(ProcessHandle.current().pid()));
+        put(root, "port", num((long)port));
+        put(root, "role", str(role()));
+        GameState state = Vars.state;
+        if(state != null){
+            put(root, "gameState", str(stateName(state)));
+            put(root, "paused", bool(state.isPaused()));
+            put(root, "menu", bool(state.isMenu()));
+            put(root, "wave", num((long)state.wave));
+            put(root, "map", str(safeMapName(state)));
+            put(root, "player", bool(Vars.player != null));
+            put(root, "playerDead", bool(Vars.player != null && Vars.player.dead()));
+        }
+        put(root, "last_seq", num(lastSeq()));
+        return json(root);
+    }
+
+    private String snapshotJson(){
+        return json(snapshot());
+    }
+
+    private JsonValue snapshot(){
+        JsonValue root = obj();
+        put(root, "service", str(SERVICE));
+        put(root, "version", str(VERSION));
+        GameState state = Vars.state;
+        if(state == null){
+            put(root, "error", str("game state unavailable"));
+            return root;
+        }
+
+        JsonValue game = obj();
+        put(game, "state", str(stateName(state)));
+        put(game, "paused", bool(state.isPaused()));
+        put(game, "menu", bool(state.isMenu()));
+        put(game, "wave", num((long)state.wave));
+        put(game, "waveTime", num(seconds(state.wavetime)));
+        put(game, "enemies", num((long)state.enemies));
+        put(game, "gameOver", bool(state.gameOver));
+        put(game, "won", bool(state.won));
+        put(game, "tick", num(state.updateId));
+        put(game, "map", str(safeMapName(state)));
+        put(game, "width", num((long)(Vars.world != null ? Vars.world.width() : 0)));
+        put(game, "height", num((long)(Vars.world != null ? Vars.world.height() : 0)));
+        put(root, "game", game);
+
+        Rules rules = state.rules;
+        JsonValue ruleJson = obj();
+        if(rules != null){
+            put(ruleJson, "waves", bool(rules.waves));
+            put(ruleJson, "waveTimer", bool(rules.waveTimer));
+            put(ruleJson, "waveSpacing", num(seconds(rules.waveSpacing)));
+            put(ruleJson, "winWave", num((long)rules.winWave));
+            put(ruleJson, "instantBuild", bool(rules.instantBuild));
+            put(ruleJson, "pauseDisabled", bool(rules.pauseDisabled));
+            put(ruleJson, "unitCap", num((long)rules.unitCap));
+            put(ruleJson, "infiniteResources", bool(rules.infiniteResources));
+            put(ruleJson, "attackMode", bool(rules.attackMode));
+            put(ruleJson, "pvp", bool(rules.pvp));
+            put(ruleJson, "defaultTeam", str(rules.defaultTeam != null ? rules.defaultTeam.name : "?"));
+            put(ruleJson, "waveTeam", str(rules.waveTeam != null ? rules.waveTeam.name : "?"));
+        }
+        put(root, "rules", ruleJson);
+
+        Player player = Vars.player;
+        Team team = player != null ? player.team() : (rules != null ? rules.defaultTeam : null);
+        if(player != null){
+            JsonValue playerJson = obj();
+            put(playerJson, "name", str(player.name()));
+            put(playerJson, "team", str(player.team().name));
+            put(playerJson, "dead", bool(player.dead()));
+            put(playerJson, "x", num(player.x));
+            put(playerJson, "y", num(player.y));
+            put(playerJson, "isBuilder", bool(player.isBuilder()));
+            Unit unit = player.unit();
+            put(playerJson, "unit", unit != null ? unitJson(unit) : nil());
+            put(root, "player", playerJson);
+        }else{
+            put(root, "player", nil());
+        }
+
+        CoreBuild primaryCore = team != null ? team.core() : null;
+        if(primaryCore != null){
+            JsonValue coreJson = obj();
+            put(coreJson, "team", str(primaryCore.team.name));
+            put(coreJson, "x", num(primaryCore.x));
+            put(coreJson, "y", num(primaryCore.y));
+            put(coreJson, "tx", num((long)primaryCore.tileX()));
+            put(coreJson, "ty", num((long)primaryCore.tileY()));
+            put(coreJson, "health", num(primaryCore.health));
+            put(coreJson, "maxHealth", num(primaryCore.maxHealth));
+            put(coreJson, "items", itemsJson(primaryCore.items));
+            put(coreJson, "itemTotal", num(primaryCore.items != null ? (long)primaryCore.items.total() : 0L));
+            put(root, "core", coreJson);
+        }else{
+            put(root, "core", nil());
+        }
+        put(root, "resources", itemsJson(primaryCore != null ? primaryCore.items : null));
+
+        JsonValue cores = arr();
+        int coreCount = 0;
+        if(team != null){
+            Seq<CoreBuild> teamCores = team.cores();
+            if(teamCores != null){
+                coreCount = teamCores.size;
+                int listed = 0;
+                for(CoreBuild core : teamCores){
+                    if(listed >= MAX_CORES) break;
+                    JsonValue c = obj();
+                    put(c, "team", str(core.team.name));
+                    put(c, "x", num(core.x));
+                    put(c, "y", num(core.y));
+                    put(c, "tx", num((long)core.tileX()));
+                    put(c, "ty", num((long)core.tileY()));
+                    put(c, "health", num(core.health));
+                    put(c, "maxHealth", num(core.maxHealth));
+                    cores.addChild(c);
+                    listed++;
+                }
+            }
+        }
+        put(root, "cores", cores);
+        put(root, "coreCount", num((long)coreCount));
+
+        TeamData data = team != null && state.teams != null ? state.teams.getOrNull(team) : null;
+        JsonValue units = arr();
+        long unitCount = 0;
+        if(data != null){
+            unitCount = data.units.size;
+            int listed = 0;
+            for(Unit unit : data.units){
+                if(listed >= MAX_LIST) break;
+                if(unit == null || unit.dead()) continue;
+                units.addChild(unitJson(unit));
+                listed++;
+            }
+        }
+        put(root, "units", units);
+        put(root, "unitCount", num(unitCount));
+        put(root, "unitCap", num((long)(data != null ? data.unitCap : 0)));
+
+        float centerX = player != null ? player.x : (primaryCore != null ? primaryCore.x : 0f);
+        float centerY = player != null ? player.y : (primaryCore != null ? primaryCore.y : 0f);
+
+        List<Unit> enemies = new ArrayList<>();
+        for(Unit unit : Groups.unit){
+            if(unit == null || unit.dead() || unit.team == null || team == null) continue;
+            if(unit.team == team || unit.team == Team.derelict) continue;
+            enemies.add(unit);
+        }
+        enemies.sort(Comparator.comparingDouble(u -> Mathf.dst2(centerX, centerY, u.x, u.y)));
+        JsonValue enemyJson = arr();
+        int enemyListed = 0;
+        for(Unit unit : enemies){
+            if(enemyListed >= MAX_LIST) break;
+            enemyJson.addChild(unitJson(unit));
+            enemyListed++;
+        }
+        put(root, "enemies", enemyJson);
+        put(root, "enemyCount", num((long)enemies.size()));
+
+        JsonValue buildings = arr();
+        long buildingCount = 0;
+        int buildingListed = 0;
+        if(data != null){
+            buildingCount = data.buildings.size;
+            for(Building building : data.buildings){
+                if(buildingListed >= MAX_LIST) break;
+                if(building == null || building.dead || building instanceof CoreBuild) continue;
+                if(Mathf.dst2(centerX, centerY, building.x, building.y) > NEARBY_RADIUS * NEARBY_RADIUS) continue;
+                JsonValue b = obj();
+                put(b, "block", str(building.block != null ? building.block.name : "?"));
+                put(b, "team", str(building.team != null ? building.team.name : "?"));
+                put(b, "x", num(building.x));
+                put(b, "y", num(building.y));
+                put(b, "tx", num((long)building.tileX()));
+                put(b, "ty", num((long)building.tileY()));
+                put(b, "rotation", num((long)building.rotation));
+                put(b, "health", num(building.health));
+                put(b, "maxHealth", num(building.maxHealth));
+                buildings.addChild(b);
+                buildingListed++;
+            }
+        }
+        put(root, "buildings", buildings);
+        put(root, "buildingCount", num(buildingCount));
+        put(root, "nearbyRadius", num(NEARBY_RADIUS));
+
+        return root;
+    }
+
+    private String mapsJson(){
+        JsonValue root = obj();
+        JsonValue maps = arr();
+        if(Vars.maps != null){
+            for(Map map : Vars.maps.all()){
+                if(map == null) continue;
+                JsonValue m = obj();
+                put(m, "name", str(map.plainName()));
+                put(m, "width", num((long)map.width));
+                put(m, "height", num((long)map.height));
+                JsonValue modes = arr();
+                for(Gamemode mode : new Gamemode[]{Gamemode.survival, Gamemode.sandbox, Gamemode.attack}){
+                    if(mode.valid(map)) modes.addChild(str(mode.name()));
+                }
+                put(m, "modes", modes);
+                maps.addChild(m);
+            }
+        }
+        put(root, "maps", maps);
+        return json(root);
+    }
+
+    private String tilesJson(String query){
+        int r = Math.max(1, Math.min(16, queryInt(query, "r", 8)));
+        int centerX;
+        int centerY;
+        String rawX = queryParam(query, "cx");
+        String rawY = queryParam(query, "cy");
+        if(rawX != null && rawY != null){
+            centerX = parseAxis(rawX, 0);
+            centerY = parseAxis(rawY, 0);
+        }else if(Vars.player != null){
+            centerX = Vars.player.tileX();
+            centerY = Vars.player.tileY();
+        }else{
+            Team team = Vars.state != null && Vars.state.rules != null ? Vars.state.rules.defaultTeam : null;
+            CoreBuild core = team != null ? team.core() : null;
+            centerX = core != null ? core.tileX() : 0;
+            centerY = core != null ? core.tileY() : 0;
+        }
+
+        int x1 = centerX - r, y1 = centerY - r, x2 = centerX + r, y2 = centerY + r;
+        JsonValue root = obj();
+        put(root, "centerX", num((long)centerX));
+        put(root, "centerY", num((long)centerY));
+        put(root, "radius", num((long)r));
+        put(root, "x1", num((long)x1));
+        put(root, "y1", num((long)y1));
+        put(root, "x2", num((long)x2));
+        put(root, "y2", num((long)y2));
+        JsonValue tiles = arr();
+        if(Vars.world != null){
+            for(int y = y1; y <= y2; y++){
+                for(int x = x1; x <= x2; x++){
+                    Tile tile = Vars.world.tile(x, y);
+                    if(tile == null) continue;
+                    JsonValue t = obj();
+                    put(t, "x", num((long)x));
+                    put(t, "y", num((long)y));
+                    put(t, "block", str(tile.block() != null ? tile.block().name : "air"));
+                    put(t, "floor", str(tile.floor() != null ? tile.floor().name : "?"));
+                    put(t, "overlay", str(tile.overlay() != null ? tile.overlay().name : "?"));
+                    put(t, "team", str(tile.team() != null ? tile.team().name : "?"));
+                    if(tile.build != null){
+                        put(t, "health", num(tile.build.health));
+                        put(t, "maxHealth", num(tile.build.maxHealth));
+                    }
+                    tiles.addChild(t);
+                }
+            }
+        }
+        put(root, "tiles", tiles);
+        return json(root);
+    }
+
+    private static int parseAxis(String raw, int fallback){
+        try{
+            return Integer.parseInt(raw.trim());
+        }catch(NumberFormatException e){
+            return fallback;
+        }
+    }
+
+    private JsonValue unitJson(Unit unit){
+        JsonValue out = obj();
+        put(out, "id", num((long)unit.id));
+        put(out, "type", str(unit.type != null ? unit.type.name : "?"));
+        put(out, "team", str(unit.team != null ? unit.team.name : "?"));
+        put(out, "x", num(unit.x));
+        put(out, "y", num(unit.y));
+        put(out, "tx", num((long)Mathf.floor(unit.x / Vars.tilesize)));
+        put(out, "ty", num((long)Mathf.floor(unit.y / Vars.tilesize)));
+        put(out, "rotation", num(unit.rotation));
+        put(out, "health", num(unit.health));
+        put(out, "maxHealth", num(unit.maxHealth));
+        put(out, "dead", bool(unit.dead()));
+        put(out, "shooting", bool(unit.isShooting()));
+        put(out, "mining", bool(unit.mineTile != null));
+        put(out, "plans", num((long)(unit.plans != null ? unit.plans.size : 0)));
+        put(out, "spawnedByCore", bool(unit.spawnedByCore));
+        put(out, "canBuild", bool(unit.canBuild()));
+        put(out, "canMine", bool(unit.canMine()));
+        return out;
+    }
+
+    private JsonValue itemsJson(ItemModule module){
+        JsonValue out = obj();
+        if(module == null || Vars.content == null) return out;
+        for(Item item : Vars.content.items()){
+            int amount = module.get(item);
+            if(amount > 0) put(out, item.name, num((long)amount));
+        }
+        return out;
+    }
+
+    private static String safeMapName(GameState state){
+        try{
+            return state.map != null ? state.map.plainName() : "";
+        }catch(Throwable ignored){
+            return "";
+        }
+    }
+
+    private static String stateName(GameState state){
+        if(state.isMenu()) return "menu";
+        if(state.isPaused()) return "paused";
+        return "playing";
+    }
+
+    // ---- main-thread bot control ---------------------------------------------------------
+
+    public void onUpdate(){
+        if(!running) return;
+        if(Vars.player == null || Vars.control == null){
+            botControl = false;
+            return;
+        }
+        if(botControl) ensureInputLock();
+
+        Player player = Vars.player;
+        Unit unit = player.unit();
+        if(unit == null || unit.dead()){
+            if(hasCommands()) clearCommandsOnMain();
+            botControl = false;
+            monitor(player);
+            return;
+        }
+
+        boolean active = false;
+        if(moveTarget != null) active |= driveMove(unit);
+        if(mineTarget != null) active |= driveMine(unit);
+        if(aimActive) active |= driveAim(player, unit);
+        botControl = active;
+        monitor(player);
+    }
+
+    private void ensureInputLock(){
+        try{
+            if(Vars.control == null || Vars.control.input == null) return;
+            Seq<Boolp> locks = Vars.control.input.inputLocks;
+            if(locks != null && !locks.contains(inputLock, true)) locks.add(inputLock);
+        }catch(Throwable ignored){
+        }
+    }
+
+    private boolean hasCommands(){
+        return moveTarget != null || mineTarget != null || aimActive;
+    }
+
+    private boolean driveMove(Unit unit){
+        Vec2 target = moveTarget;
+        if(target == null) return false;
+        if(Mathf.dst(unit.x, unit.y, target.x, target.y) <= ARRIVE_DISTANCE){
+            moveTarget = null;
+            unit.movePref(Vec2.ZERO);
+            if(unit.vel != null) unit.vel.scl(0.2f);
+            JsonValue data = obj();
+            put(data, "x", num(unit.x));
+            put(data, "y", num(unit.y));
+            pushEvent("move_arrived", data);
+            return false;
+        }
+        Vec2 goal = target;
+        try{
+            if(Vars.controlPath != null){
+                ControlPathfinder.PathfindResult result = Vars.controlPath.getPathPosition(unit, target);
+                if(result != null && result.move && result.dest != null) goal = result.dest;
+            }
+        }catch(Throwable ignored){
+        }
+        Vec2 dir = new Vec2(goal.x - unit.x, goal.y - unit.y);
+        if(dir.len2() > 0.01f){
+            dir.nor().scl(unit.speed());
+            unit.movePref(dir);
+        }
+        return true;
+    }
+
+    private boolean driveMine(Unit unit){
+        Tile tile = mineTarget;
+        if(tile == null) return false;
+        if(Vars.world == null || Vars.world.tile(tile.x, tile.y) != tile || !unit.validMine(tile)){
+            mineTarget = null;
+            if(unit.mineTile == tile) unit.mineTile = null;
+            JsonValue data = obj();
+            put(data, "tx", num((long)tile.x));
+            put(data, "ty", num((long)tile.y));
+            pushEvent("mine_done", data);
+            return false;
+        }
+        unit.mineTile = tile;
+        return true;
+    }
+
+    private boolean driveAim(Player player, Unit unit){
+        if(!aimActive) return false;
+        float ax;
+        float ay;
+        if(shootTargetId >= 0){
+            Unit target = Groups.unit.getByID(shootTargetId);
+            if(target == null || target.dead() || !target.isValid() || target.team == player.team()){
+                int lost = shootTargetId;
+                shootTargetId = -1;
+                aimActive = false;
+                shooting = false;
+                player.shooting = false;
+                unit.controlWeapons(false, false);
+                JsonValue data = obj();
+                put(data, "targetId", num((long)lost));
+                pushEvent("target_lost", data);
+                return false;
+            }
+            ax = target.x;
+            ay = target.y;
+        }else if(shootAtPoint){
+            ax = shootX;
+            ay = shootY;
+        }else{
+            aimActive = false;
+            shooting = false;
+            player.shooting = false;
+            unit.controlWeapons(false, false);
+            return false;
+        }
+
+        unit.aim(ax, ay);
+        unit.controlWeapons(true, shooting);
+        player.mouseX = ax;
+        player.mouseY = ay;
+        player.shooting = shooting;
+        return true;
+    }
+
+    private void monitor(Player player){
+        if(Vars.state == null || !Vars.state.isGame()) return;
+        if(player.dead()){
+            // At the start of a map the local player is briefly dead while waiting to spawn.
+            // Only report a death after the player has actually been alive once.
+            if(playerWasAlive && !playerDeadNotified){
+                playerDeadNotified = true;
+                JsonValue data = obj();
+                put(data, "team", str(player.team().name));
+                put(data, "wave", num((long)Vars.state.wave));
+                pushEvent("player_dead", data);
+            }
+        }else{
+            playerWasAlive = true;
+            playerDeadNotified = false;
+        }
+
+        CoreBuild core = player.team().core();
+        if(core != null && core.maxHealth > 0f){
+            float fraction = core.health / core.maxHealth;
+            if(fraction < 0.30f && !coreLowNotified){
+                coreLowNotified = true;
+                JsonValue data = obj();
+                put(data, "team", str(core.team.name));
+                put(data, "health", num(core.health));
+                put(data, "maxHealth", num(core.maxHealth));
+                put(data, "fraction", num(fraction));
+                pushEvent("core_low", data);
+            }else if(fraction > 0.50f){
+                coreLowNotified = false;
+            }
+        }
+    }
+
+    private void addCoreHealth(JsonValue data, Team team){
+        CoreBuild core = team != null ? team.core() : null;
+        if(core != null){
+            put(data, "coreHealth", num(core.health));
+            put(data, "coreMaxHealth", num(core.maxHealth));
+            put(data, "coreFraction", num(core.maxHealth > 0f ? core.health / core.maxHealth : 0f));
+        }
+    }
+
+    private void setBotControl(boolean on){
+        botControl = on;
+        if(on) ensureInputLock();
+    }
+
+    private void clearCommandsNoGame(){
+        moveTarget = null;
+        mineTarget = null;
+        aimActive = false;
+        shooting = false;
+        shootAtPoint = false;
+        shootTargetId = -1;
+        botControl = false;
+    }
+
+    private void clearCommandsOnMain(){
+        clearCommandsNoGame();
+        try{
+            if(Vars.player != null){
+                Vars.player.shooting = false;
+                Unit unit = Vars.player.unit();
+                if(unit != null){
+                    unit.mineTile = null;
+                    unit.controlWeapons(false, false);
+                    if(unit.vel != null) unit.vel.scl(0.2f);
+                }
+            }
+        }catch(Throwable ignored){
+        }
+    }
+
+    private void stopShootingOnMain(){
+        aimActive = false;
+        shooting = false;
+        shootAtPoint = false;
+        shootTargetId = -1;
+        try{
+            if(Vars.player != null){
+                Vars.player.shooting = false;
+                Unit unit = Vars.player.unit();
+                if(unit != null) unit.controlWeapons(false, false);
+            }
+        }catch(Throwable ignored){
+        }
+    }
+
+    // ---- actions -------------------------------------------------------------------------
+
+    private String executeAction(JsonValue args){
+        String action = args != null ? args.getString("action", "") : "";
+        JsonValue result = obj();
+        put(result, "action", str(action));
+        boolean ok = false;
+        try{
+            switch(action){
+                case "move" -> ok = actMove(args, result);
+                case "stop" -> {
+                    clearCommandsOnMain();
+                    put(result, "message", str("已停止移动、开火和采矿"));
+                    ok = true;
+                }
+                case "shoot" -> ok = actShoot(args, result);
+                case "mine" -> ok = actMine(args, result);
+                case "place" -> ok = actPlace(args, result);
+                case "break" -> ok = actBreak(args, result);
+                case "pause" -> ok = setPaused(true, result);
+                case "resume" -> ok = setPaused(false, result);
+                case "wave" -> ok = actWave(result);
+                case "new_game" -> ok = actNewGame(args, result);
+                default -> fail(result, "未知动作: " + action);
+            }
+        }catch(Throwable t){
+            fail(result, message(t));
+        }
+        put(result, "ok", bool(ok));
+        put(result, "state", snapshot());
+        return json(result);
+    }
+
+    private boolean actMove(JsonValue args, JsonValue result){
+        Unit unit = requireUnit(result);
+        if(unit == null) return false;
+        float[] pos = worldPos(args);
+        if(pos == null){
+            fail(result, "move 需要 x/y（世界坐标）或 tx/ty（地块坐标）");
+            return false;
+        }
+        moveTarget = new Vec2(pos[0], pos[1]);
+        if(mineTarget != null){
+            mineTarget = null;
+            unit.mineTile = null;
+        }
+        setBotControl(true);
+        put(result, "message", str("正在移动到 (" + round(pos[0]) + ", " + round(pos[1]) + ")"));
+        return true;
+    }
+
+    private boolean actShoot(JsonValue args, JsonValue result){
+        if(!args.getBoolean("on", true)){
+            stopShootingOnMain();
+            put(result, "message", str("已停止开火"));
+            return true;
+        }
+        Unit unit = requireUnit(result);
+        if(unit == null) return false;
+        int targetId = args.getInt("target", -1);
+        if(targetId >= 0){
+            Unit target = Groups.unit.getByID(targetId);
+            if(target == null || target.dead() || !target.isValid()){
+                fail(result, "目标不存在或已死亡: " + targetId);
+                return false;
+            }
+            if(target.team == Vars.player.team()){
+                fail(result, "目标是己方单位，不自动攻击");
+                return false;
+            }
+            shootTargetId = targetId;
+            shootAtPoint = false;
+            aimActive = true;
+            shooting = true;
+            setBotControl(true);
+            put(result, "message", str("正在瞄准并攻击单位 " + targetId));
+            return true;
+        }
+        float[] pos = worldPos(args);
+        if(pos == null){
+            fail(result, "shoot 需要 target（单位 id）或 x/y（世界坐标）或 tx/ty（地块坐标）");
+            return false;
+        }
+        shootTargetId = -1;
+        shootAtPoint = true;
+        shootX = pos[0];
+        shootY = pos[1];
+        aimActive = true;
+        shooting = true;
+        setBotControl(true);
+        put(result, "message", str("正在瞄准并攻击 (" + round(pos[0]) + ", " + round(pos[1]) + ")"));
+        return true;
+    }
+
+    private boolean actMine(JsonValue args, JsonValue result){
+        Unit unit = requireUnit(result);
+        if(unit == null) return false;
+        int[] tilePos = tilePos(args);
+        if(tilePos == null){
+            fail(result, "mine 需要 tx/ty（地块坐标）");
+            return false;
+        }
+        if(Vars.world == null){
+            fail(result, "当前没有载入地图");
+            return false;
+        }
+        Tile tile = Vars.world.tile(tilePos[0], tilePos[1]);
+        if(tile == null){
+            fail(result, "地块超出地图: " + tilePos[0] + "," + tilePos[1]);
+            return false;
+        }
+        if(!unit.validMine(tile)){
+            fail(result, "这个地块现在不能采（距离、地形或单位能力不满足）");
+            return false;
+        }
+        mineTarget = tile;
+        unit.mineTile = tile;
+        setBotControl(true);
+        put(result, "message", str("正在开采地块 (" + tilePos[0] + ", " + tilePos[1] + ")"));
+        return true;
+    }
+
+    private boolean actPlace(JsonValue args, JsonValue result){
+        Unit unit = requireUnit(result);
+        if(unit == null) return false;
+        Player player = Vars.player;
+        Team team = player.team();
+        String blockName = args.getString("block", "");
+        Block block = blockName.isEmpty() ? null : Vars.content.block(blockName);
+        if(block == null || block == mindustry.content.Blocks.air){
+            fail(result, "找不到方块: " + blockName);
+            return false;
+        }
+        int[] tilePos = tilePos(args);
+        if(tilePos == null){
+            fail(result, "place 需要 tx/ty（地块坐标）");
+            return false;
+        }
+        int rotation = Math.floorMod(args.getInt("rotation", 0), 4);
+        if(!Build.validPlace(block, team, tilePos[0], tilePos[1], rotation)){
+            fail(result, "这个位置现在不能放 " + block.name + "（已有建筑、地形、核心范围或单位阻挡）");
+            return false;
+        }
+        boolean instant = args.getBoolean("instant", false);
+        if(instant){
+            Tile tile = Vars.world.tile(tilePos[0], tilePos[1]);
+            if(tile == null){
+                fail(result, "地块不存在");
+                return false;
+            }
+            Call.constructFinish(tile, block, unit, (byte)rotation, team, null);
+            put(result, "message", str("已瞬间放置 " + block.name + " 于 (" + tilePos[0] + ", " + tilePos[1] + ")"));
+        }else{
+            Call.beginPlace(unit, block, team, tilePos[0], tilePos[1], rotation, null);
+            put(result, "message", str("已开始建造 " + block.name + " 于 (" + tilePos[0] + ", " + tilePos[1] + ")"));
+        }
+        return true;
+    }
+
+    private boolean actBreak(JsonValue args, JsonValue result){
+        Unit unit = requireUnit(result);
+        if(unit == null) return false;
+        Team team = Vars.player.team();
+        int[] tilePos = tilePos(args);
+        if(tilePos == null){
+            fail(result, "break 需要 tx/ty（地块坐标）");
+            return false;
+        }
+        if(Vars.world == null){
+            fail(result, "当前没有载入地图");
+            return false;
+        }
+        if(!Build.validBreak(team, tilePos[0], tilePos[1])){
+            fail(result, "这个地块现在不能拆除");
+            return false;
+        }
+        boolean instant = args.getBoolean("instant", false);
+        Tile tile = Vars.world.tile(tilePos[0], tilePos[1]);
+        if(instant){
+            if(tile == null || tile.block() == null){
+                fail(result, "地块不存在");
+                return false;
+            }
+            Call.deconstructFinish(tile, tile.block(), unit);
+            put(result, "message", str("已瞬间拆除 (" + tilePos[0] + ", " + tilePos[1] + ")"));
+        }else{
+            Call.beginBreak(unit, team, tilePos[0], tilePos[1]);
+            put(result, "message", str("已开始拆除 (" + tilePos[0] + ", " + tilePos[1] + ")"));
+        }
+        return true;
+    }
+
+    private boolean setPaused(boolean paused, JsonValue result){
+        if(Vars.state == null || !Vars.state.isGame()){
+            fail(result, "现在不在游戏里");
+            return false;
+        }
+        if(Vars.net != null && Vars.net.active()){
+            fail(result, "多人联机时暂停由主机/服务器控制，桥接不直接改暂停状态");
+            return false;
+        }
+        if(paused && Vars.state.rules != null && Vars.state.rules.pauseDisabled){
+            fail(result, "当前规则禁止暂停（pauseDisabled）");
+            return false;
+        }
+        Vars.state.set(paused ? GameState.State.paused : GameState.State.playing);
+        put(result, "message", str(paused ? "游戏已暂停" : "游戏已继续"));
+        return true;
+    }
+
+    private boolean actWave(JsonValue result){
+        if(Vars.state == null || !Vars.state.isGame() || Vars.logic == null){
+            fail(result, "现在不在游戏里");
+            return false;
+        }
+        Vars.logic.runWave();
+        put(result, "message", str("已触发下一波，当前波次 " + Vars.state.wave));
+        return true;
+    }
+
+    private boolean actNewGame(JsonValue args, JsonValue result){
+        if(Vars.control == null){
+            fail(result, "当前环境没有 Control（headless 服务端不支持开新局）");
+            return false;
+        }
+        if(Vars.net != null && Vars.net.active()){
+            fail(result, "多人联机时不开新局，请先在本地单机/主机里操作");
+            return false;
+        }
+        String mapName = args.getString("map", "");
+        Map map = findMap(mapName);
+        if(map == null){
+            fail(result, "找不到地图: " + mapName + "（先 md_maps 看可用地图）");
+            return false;
+        }
+        String modeName = args.getString("mode", "survival");
+        Gamemode mode;
+        try{
+            mode = Gamemode.valueOf(modeName);
+        }catch(Throwable t){
+            fail(result, "未知模式: " + modeName);
+            return false;
+        }
+        if(mode != Gamemode.survival && mode != Gamemode.sandbox && mode != Gamemode.attack){
+            fail(result, "第一版只支持 survival / sandbox / attack 模式");
+            return false;
+        }
+        if(!mode.valid(map)){
+            fail(result, "模式 " + mode.name() + " 不适用于地图 " + map.plainName());
+            return false;
+        }
+        clearCommandsOnMain();
+        Rules rules = map.applyRules(mode);
+        Vars.control.playMap(map, rules);
+        put(result, "message", str("正在开始新局: " + map.plainName() + " (" + mode.name() + ")"));
+        return true;
+    }
+
+    private Unit requireUnit(JsonValue result){
+        if(Vars.player == null){
+            fail(result, "当前没有本地玩家（可能在主菜单）");
+            return null;
+        }
+        Unit unit = Vars.player.unit();
+        if(unit == null || unit.dead()){
+            fail(result, "当前没有可控的玩家单位");
+            return null;
+        }
+        return unit;
+    }
+
+    private static void fail(JsonValue result, String message){
+        put(result, "error", str(message));
+    }
+
+    private float[] worldPos(JsonValue args){
+        if(args.has("x") && args.has("y")){
+            float x = args.getFloat("x", Float.NaN);
+            float y = args.getFloat("y", Float.NaN);
+            if(Float.isFinite(x) && Float.isFinite(y)) return new float[]{x, y};
+        }
+        if(args.has("tx") && args.has("ty")){
+            int tx = args.getInt("tx", Integer.MIN_VALUE);
+            int ty = args.getInt("ty", Integer.MIN_VALUE);
+            if(tx != Integer.MIN_VALUE && ty != Integer.MIN_VALUE){
+                return new float[]{
+                    tx * Vars.tilesize + Vars.tilesize / 2f,
+                    ty * Vars.tilesize + Vars.tilesize / 2f
+                };
+            }
+        }
+        return null;
+    }
+
+    private int[] tilePos(JsonValue args){
+        int tx = Integer.MIN_VALUE;
+        int ty = Integer.MIN_VALUE;
+        if(args.has("tx")) tx = args.getInt("tx", Integer.MIN_VALUE);
+        if(args.has("ty")) ty = args.getInt("ty", Integer.MIN_VALUE);
+        if((tx == Integer.MIN_VALUE || ty == Integer.MIN_VALUE) && args.has("x") && args.has("y")){
+            float x = args.getFloat("x", Float.NaN);
+            float y = args.getFloat("y", Float.NaN);
+            if(Float.isFinite(x) && Float.isFinite(y)){
+                tx = Mathf.floor(x / Vars.tilesize);
+                ty = Mathf.floor(y / Vars.tilesize);
+            }
+        }
+        if(tx == Integer.MIN_VALUE || ty == Integer.MIN_VALUE) return null;
+        return new int[]{tx, ty};
+    }
+
+    private Map findMap(String name){
+        if(Vars.maps == null) return null;
+        if(name == null || name.trim().isEmpty()) return null;
+        String wanted = name.trim();
+        for(Map map : Vars.maps.all()){
+            if(map == null) continue;
+            if(map.plainName().equalsIgnoreCase(wanted) || map.name().equalsIgnoreCase(wanted)) return map;
+        }
+        return null;
+    }
+
+    // ---- JSON helpers --------------------------------------------------------------------
+
+    private static JsonValue obj(){
+        return new JsonValue(JsonValue.ValueType.object);
+    }
+
+    private static JsonValue arr(){
+        return new JsonValue(JsonValue.ValueType.array);
+    }
+
+    private static JsonValue str(String value){
+        return new JsonValue(value == null ? "" : value);
+    }
+
+    private static JsonValue num(double value){
+        return new JsonValue(Double.isFinite(value) ? value : 0.0);
+    }
+
+    private static JsonValue num(long value){
+        return new JsonValue(value);
+    }
+
+    private static JsonValue bool(boolean value){
+        return new JsonValue(value);
+    }
+
+    private static JsonValue nil(){
+        return new JsonValue(JsonValue.ValueType.nullValue);
+    }
+
+    private static void put(JsonValue object, String name, JsonValue value){
+        object.addChild(name, value);
+    }
+
+    private static String json(JsonValue value){
+        return value.toJson(JsonWriter.OutputType.json);
+    }
+
+    private static String message(Throwable t){
+        String msg = t.getMessage();
+        return msg == null || msg.isEmpty() ? t.getClass().getSimpleName() : msg;
+    }
+
+    private static float seconds(float ticks){
+        return Math.round(ticks / 60f * 100f) / 100f;
+    }
+
+    private static float round(float value){
+        return Math.round(value * 10f) / 10f;
+    }
+}

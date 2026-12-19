@@ -1,0 +1,29 @@
+# Build output (rebuild with mod/build.ps1)
+mod/build/
+mod/dist/
+*.class
+*.jar
+
+# Local test data / scratch
+tmp/
+test-data/
+test-local/
+*.tmp
+
+# Runtime / logs
+*.log
+last_log.txt
+endpoints/
+
+# Node / package manager
+node_modules/
+.pnpm-store/
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

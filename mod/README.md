@@ -1,0 +1,102 @@
+# Mindustry Bridge（游戏内模组）
+
+给 Coopanion 的 [`cortico-world-mindustry`](../extension/) World 扩展用的 Java 模组。它在游戏进程内启动一个只绑定 `127.0.0.1` 的 HTTP JSON 服务，让桌宠可以读取本地单机 Mindustry 局面并控制玩家单位。
+
+- 测试版本：Mindustry Desktop **v8 build 160.8**（Windows 10/11 x64）
+- 编译目标：Java 17 字节码；游戏自身当前运行在 Java 25
+- 许可证：[AGPL-3.0-or-later](../LICENSE)
+
+## 安装
+
+1. 编译或从 GitHub Release 取得 `mindustry-bridge.jar`。
+2. 放进 Mindustry 用户数据目录的 `mods`：
+
+   ```
+   %APPDATA%\Mindustry\mods\mindustry-bridge.jar
+   ```
+
+   （自定义数据目录则放到 `<Mindustry 数据目录>\mods`。）
+3. **完全重启 Mindustry**。
+4. 在游戏内 Mods 列表确认 **Mindustry Bridge** 已启用。
+5. 打开 `http://127.0.0.1:8095/health`，返回 `"service":"mindustry-bridge"` 即成功。8095 被占用时会自动尝试 8096–8099。
+
+模组默认只绑定 `127.0.0.1`，没有鉴权。**不要做端口转发、反向代理或暴露到公网。**
+
+## 构建
+
+只需要 JDK 17+ 和 Mindustry 的 jar，不依赖 Gradle。在 `mod/` 目录：
+
+```powershell
+.\build.ps1 -MindustryJar "<Mindustry 安装目录>\Mindustry160.8.jar"
+```
+
+可选参数：`-JdkHome "<JDK 目录>"`、`-Output "<输出 jar>"`、环境变量 `MINDUSTRY_JAR`。输出默认是 `dist/mindustry-bridge.jar`（已被 `.gitignore` 忽略，不随仓库提交；可附在 GitHub Release）。
+
+手工等价命令：
+
+```powershell
+$src = Get-ChildItem .\src -Recurse -File -Filter *.java | ForEach-Object FullName
+New-Item -ItemType Directory -Force .\build | Out-Null
+javac --release 17 -encoding UTF-8 -cp "<Mindustry jar>" -d .\build @src
+Copy-Item .\mod.hjson .\build\mod.hjson -Force
+Copy-Item .\LICENSE .\build\LICENSE -Force
+jar --create --file .\dist\mindustry-bridge.jar -C .\build .
+```
+
+`mod.hjson` 的关键字段：`name`、`displayName`、`author`、`description`、`version: "0.1.0"`、`minGameVersion: "160"`、`main`（Java 主类）、`java: true`、`hidden: false`。
+
+## HTTP API
+
+默认端口 8095，顺延到 8099。启动时还会写 `%LOCALAPPDATA%\MindustryBridge\endpoints\mindustry-<pid>.json`，扩展会读这个文件并扫描 8095–8099。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/health` | 服务、PID、端口、角色、游戏状态、波次、地图、事件游标 |
+| GET | `/state` | 完整局面快照 |
+| GET | `/events?since=<seq>` | 最近事件（保留最近 400 条） |
+| POST | `/act` | 执行一个动作 |
+| GET | `/maps` | 地图列表及可用模式 |
+| GET | `/tiles?cx=&cy=&r=` | 局部地块，`r` 最大 16 |
+
+`/act` 请求体是 JSON，例如：
+
+```json
+{"action":"move","tx":40,"ty":60}
+{"action":"shoot","target":77}
+{"action":"place","block":"duo","tx":42,"ty":42,"rotation":0}
+{"action":"break","tx":42,"ty":42}
+{"action":"pause"}
+{"action":"new_game","map":"Ground Zero","mode":"survival"}
+```
+
+动作：`move`、`stop`、`shoot`、`mine`、`place`、`break`、`pause`、`resume`、`wave`、`new_game`。`/act` 始终返回 JSON；失败时 `ok:false` 且带 `error`，并附带执行后的 `state`。
+
+### `/state` 快照
+
+包含：
+
+- `game`：`state`（`menu`/`paused`/`playing`）、`wave`、`waveTime`（秒）、`enemies`、`map`、地图宽高、`gameOver`、`won`、`tick`
+- `rules`：`waves`、`waveTimer`、`waveSpacing`、`winWave`、`instantBuild`、`pauseDisabled`、`unitCap`、`defaultTeam`、`waveTeam` 等
+- `player`：名字、队伍、`dead`、`unit`（id/type/位置/血量/是否在开火/是否在开采）、`isBuilder`
+- `core` / `resources`：主核心血量与库存（`copper`、`lead` 等）
+- `cores`、`units`、`enemies`、`buildings`：最多 64 条列表（`cores` 16 条）；建筑只列玩家/核心 900 世界单位内的非核心建筑
+- `unitCount`、`enemyCount`、`buildingCount`、`coreCount`、`nearbyRadius`
+
+事件类型：`wave`、`game_over`、`world_load`、`state`（只记录进出主菜单）、`core_low`、`player_dead`、`move_arrived`、`target_lost`、`mine_done`。
+
+## 线程模型
+
+- HTTP 线程只收发 JSON，不直接碰 `Vars`。
+- 所有 `Vars.state` / `Vars.world` / `Vars.player` 和 `Call.*` 调用都通过 `Core.app.post` 排到游戏主线程；HTTP 线程等待结果。
+- 移动/开火/采矿需要逐帧驱动：模组向 `Vars.control.input.inputLocks` 加一个锁，防止 `DesktopInput` 每帧用键鼠输入覆盖；`stop` 或到达/目标丢失时释放。锁只屏蔽玩家单位的移动输入，不是全局键鼠锁定。
+- 事件队列用锁保护；`/events` 不需要主线程。切窗口触发的背景暂停/继续不会推送事件，避免刷屏。
+- 开局瞬间玩家尚未落地时不会误报 `player_dead`；只有玩家实际活过再死亡才推。
+
+## 安全/范围
+
+- 只绑定 `127.0.0.1`，没有鉴权；不要暴露到公网。
+- 只面向本地单机/主机。`Vars.net.active()` 时拒绝暂停/继续/开新局；远程服务器不作为目标。
+- `new_game` 会覆盖当前局；调用前先保存/确认。
+- 第一版只直接控制本地玩家自己的单位，不提供批量 RTS 编队命令。
+- 没有历史记录文件；事件只在内存里保留最近 400 条。
+- `minGameVersion: "160"`，实际联调版本是 160.8；其他版本需自行验证。

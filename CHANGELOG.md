@@ -1,0 +1,51 @@
+# Changelog
+
+## v0.1.0 — 2026-12-19
+
+First public release.
+
+### Added
+
+- **Mindustry Bridge** Java mod (`mod/`):
+  - Loopback-only HTTP JSON server, default port 8095 (8096–8099 fallback).
+  - Endpoint discovery file at `%LOCALAPPDATA%\MindustryBridge\endpoints\mindustry-<pid>.json`.
+  - State snapshot: game state, wave, rules, player unit, core health/resources, team units,
+    enemies, nearby buildings.
+  - Actions: `move`, `stop`, `shoot`, `mine`, `place`, `break`, `pause`, `resume`, `wave`,
+    `new_game`.
+  - Events: `wave`, `game_over`, `world_load`, menu `state`, `core_low`, `player_dead`,
+    `move_arrived`, `target_lost`, `mine_done`; bounded 400-event ring buffer.
+  - All game-state access is marshalled to the game main thread with `Core.app.post`.
+  - Input lock while driving the player unit (`move`/`shoot`/`mine`), released by `stop` or
+    completion; no global keyboard/mouse lock.
+- **Coopanion World extension** (`extension/`):
+  - World id `mindustry`, package `cortico-world-mindustry`, World API 6.
+  - Tools: `md_view`, `md_act`, `md_wait`, `md_tiles`, `md_maps`, `md_diag`.
+  - Events: `mindustry.wave`, `mindustry.game_over`, `mindustry.world`,
+    `mindustry.state`, `mindustry.attention`.
+  - Automatic discovery of ports 8095–8099 plus endpoint files; configurable `baseUrl`.
+  - WebUI status panel and configuration group `world:mindustry`.
+- Reproducible `mod/build.ps1` (javac + jar, no Gradle), extension install script, README,
+  architecture notes, security notes, CHANGELOG, AGPL-3.0-or-later license, third-party notices.
+
+### Tested
+
+- Mindustry Desktop 8 build 160.8 (Windows 10/11 x64, Java 25).
+- Coopanion 0.2.28 (World API 6).
+- Isolated Mindustry test instance: mod load, `/health`, `/state`, `/maps`, `/tiles`,
+  `new_game`, `move`/`stop`, `shoot`, `mine`, `place`, `break`, `pause`/`resume`, `wave`,
+  and event delivery.
+- Extension exercised against a mock bridge and against the real mod instance.
+
+### Fixed during testing
+
+- Removed background-focus pause/resume event spam (only menu transitions are evented now).
+- Suppressed the false `player_dead` event before the player's first spawn.
+- Brake the player unit on move arrival/stop instead of letting it coast.
+
+### Known limitations
+
+- Windows only; local single-player/host only.
+- Direct control of the local player's unit only; no batch RTS squad commands.
+- `new_game` overwrites the current game.
+- State/event APIs follow Mindustry 160.8; other game versions are untested.
