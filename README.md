@@ -182,7 +182,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 - `enabled`、`status`（游戏 `BlockStatus`：`active`/`noInput`/`noOutput`/`logicDisable`...）、`working`、`efficiency`、`progress`、`warmup`；
 - 炮台：`shooting`、`ammoTotal`、`maxAmmo`；点防御炮台额外给 `ammo`（弹种→弹药量，如 `{copper:10, graphite:20}`）；
 - `missing`：缺料/缺燃料/缺电/缺弹药的字符串数组（如 `["coal"]`、`["fuel"]`、`["power"]`、`["ammo"]`）；
-- `power`：`status`（0–1，电网满足度/电池充电比例）、`grid`（电网 id）；耗电建筑带 `use`/`usePerSecond`；发电机带 `production`/`productionPerSecond` 与 `maxProduction`/`maxProductionPerSecond`；电池带 `storage: {stored, capacity}`；顶层 `powerGrids[]` 给电网的 `producedPerSecond`（仅发电机）、`neededPerSecond`、`availablePerSecond`（含电池放电）、`batteryUsedPerSecond`、`balancePerSecond`（60 个采样窗口的均值）、`satisfaction`、`stored`/`capacity` 与 producer/consumer/battery 数量。`satisfaction` 会计入电池放电，所以 `producedPerSecond < neededPerSecond` 时仍可能是 1；`balancePerSecond` 是窗口均值，不是瞬时值；
+- `power`：`status`（0–1，电网满足度/电池充电比例）、`grid`（电网 id）；耗电建筑带 `use`/`usePerSecond`；发电机带 `production`/`productionPerSecond` 与 `maxProduction`/`maxProductionPerSecond`；电池带 `storage: {stored, capacity}`；顶层 `powerGrids[]` 给电网的 `producedPerSecond`（仅发电机）、`neededPerSecond`、`availablePerSecond`（含电池放电，已按帧 delta 归一化）、`batteryUsedPerSecond`、`balancePerSecond`（60 个采样窗口的均值）、`satisfaction`、`stored`/`capacity` 与 producer/consumer/battery 数量。`satisfaction` 会计入电池放电，所以 `producedPerSecond < neededPerSecond` 时仍可能是 1；`balancePerSecond` 是窗口均值，不是瞬时值；
 - `rotatable`：方块是否可旋转。`pneumatic-drill`、`graphite-press`、`combustion-generator` 等在 160.8 中 `rotate=false`、`rotation` 会锁定为 0；`conveyor`、`duo`/`lancer`、`conduit` 等才是可旋转方块。`buildPlans[]` 和 `/tiles` 也带这个字段。
 - `core.itemTotal` / `core.itemCapacity` 也会返回，方便判断核心还能装多少。
 
@@ -193,7 +193,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 `md_block name=mender`（或 `md_block tx=.. ty=..` 查当前格/建筑）读取**内容定义**，类似游戏内方块详情面板，不需要先放置：
 
 - 身份/说明：`id`、`name`（当前游戏语言）、`description`、`details`（若有）；
-- 成本/面板：`category`、`size`、`health`、`armor`、`requirements`（`[{item, amount}]`）、`buildTimeTicks`/`buildTimeSeconds`、`rotatable`/`lockRotation`、`hasItems`/`itemCapacity`、`hasLiquids`/`liquidCapacity`、`hasPower`/`outputsPower`；
+- 成本/面板：`category`、`size`、`health`、`armor`、`requirements`（`[{item, amount}]`）、`buildTimeTicks`/`buildTimeSeconds`、`rotatable`/`lockRotation`/`rotationRole`、`hasItems`/`itemCapacity`、`hasLiquids`/`liquidCapacity`、`hasPower`/`outputsPower`；
 - `power`：`use`/`usePerSecond`、`production`/`productionPerSecond`、电池 `capacity`/`buffered`、`outputs`。例如 `mender` 为 `use=0.3`、`usePerSecond=18`；`combustion-generator` 为 `production=1`、`productionPerSecond=60`；`laser-drill` 为 `use=1.1`、`usePerSecond=66`；
 - `recipe`：`craftTimeTicks`/`craftTimeSeconds`、`inputs`（含 `optional:true` 的增效输入）、`outputs`；`fuels` 列出发电机可烧的物品；
 - `turret`：`maxAmmo`、`ammoPerShot`、`reloadTicks`/`reloadSeconds`、`targetAir`/`targetGround`，`ammo` 列出弹种及 `ammoMultiplier`/`damage`/`rangeChange`/`reloadMultiplier`；

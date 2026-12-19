@@ -7,6 +7,7 @@ import arc.math.Mathf;
 import arc.math.geom.Vec2;
 import arc.struct.Seq;
 import arc.util.Log;
+import arc.util.Time;
 import arc.util.serialization.JsonReader;
 import arc.util.serialization.JsonValue;
 import arc.util.serialization.JsonWriter;
@@ -48,6 +49,7 @@ import mindustry.world.blocks.defense.turrets.ItemTurret.ItemTurretBuild;
 import mindustry.world.blocks.defense.turrets.LiquidTurret;
 import mindustry.world.blocks.defense.turrets.Turret;
 import mindustry.world.blocks.defense.turrets.Turret.TurretBuild;
+import mindustry.world.blocks.distribution.OverflowGate;
 import mindustry.world.blocks.power.ConsumeGenerator;
 import mindustry.world.blocks.power.PowerGenerator;
 import mindustry.world.blocks.power.PowerGraph;
@@ -753,6 +755,7 @@ public class BridgeServer{
         Block block = building.block;
         if(block == null) return;
 
+        if(block instanceof OverflowGate) put(out, "rotationRole", str("internal-routing"));
         put(out, "enabled", bool(building.enabled));
         BlockStatus status = building.status();
         put(out, "status", str(status != null ? status.name() : "?"));
@@ -897,7 +900,10 @@ public class BridgeServer{
             JsonValue out = obj();
             float producedPerSecond = graph.getLastScaledPowerIn() * 60f;
             float neededPerSecond = graph.getLastScaledPowerOut() * 60f;
-            float availablePerSecond = graph.getLastPowerProduced() * 60f;
+            // getLastPowerProduced() is raw per-frame (scaled by Time.delta); divide by the
+            // frame delta before converting to per-second, unlike getLastScaledPowerIn/Out.
+            float frameDelta = Time.delta > 0.0001f ? Time.delta : 1f;
+            float availablePerSecond = graph.getLastPowerProduced() / frameDelta * 60f;
             put(out, "id", num((long)graph.getID()));
             put(out, "producedPerSecond", num(round3(producedPerSecond)));
             put(out, "neededPerSecond", num(round3(neededPerSecond)));
@@ -1475,6 +1481,7 @@ public class BridgeServer{
         }
         put(out, "rotatable", bool(block.rotate));
         put(out, "lockRotation", bool(block.lockRotation));
+        put(out, "rotationRole", str(block instanceof OverflowGate ? "internal-routing" : block.rotate ? "player" : "fixed"));
         put(out, "hasItems", bool(block.hasItems));
         if(block.itemCapacity > 0) put(out, "itemCapacity", num((long)block.itemCapacity));
         put(out, "hasLiquids", bool(block.hasLiquids));

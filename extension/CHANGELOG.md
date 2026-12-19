@@ -2,6 +2,14 @@
 
 ## 0.1.3 — 2026-12-19
 
+- Fixed `powerGrids[].availablePerSecond` normalization: it uses `Time.delta` before
+  converting per-frame `getLastPowerProduced()` to per-second, so it no longer drops at high
+  frame rates. `availablePerSecond` includes battery discharge; `balancePerSecond` remains a
+  window mean.
+- Added `rotationRole` to block/building details: `player` for rotatable blocks, `fixed` for
+  non-rotatable ones, and `internal-routing` for `overflow-gate`/`underflow-gate`. Their
+  `rotation` field is an internal routing bitmask that can change during operation; it is
+  not a player-facing orientation, so `rotatable:false, lockRotation:true` is correct.
 - Automatic bridge discovery now scans ports 8095–8104 (was 8095–8099), so a new Mindustry
   instance can be found when old instances still hold the legacy five ports. Health checks
   of all endpoint candidates run in parallel so stale bridges no longer serialize timeouts.

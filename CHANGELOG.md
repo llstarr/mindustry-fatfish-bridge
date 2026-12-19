@@ -5,6 +5,20 @@
 Build-plan pause/resume and waiting-state release. This also rolls in the pending place,
 validation, plan-display, and shoot fixes from the previous local commit.
 
+### Fixed (power available units and overflow-gate rotation)
+
+- `powerGrids[].availablePerSecond` was wrong when frame delta differed from 1:
+  `PowerGraph.getLastPowerProduced()` is raw **per-frame**, unlike
+  `getLastScaledPowerIn/Out`. It is now normalized by `arc.util.Time.delta` before the x60
+  conversion. With generator output 180/s, demand 108/s, and no battery use it now reports
+  ~180/s instead of a frame-rate-dependent 64/s.
+- Added `rotationRole` (`player`/`fixed`/`internal-routing`). `overflow-gate` and
+  `underflow-gate` remain `rotatable:false, lockRotation:true` in 160.8 (their class never
+  sets `rotate`); their building `rotation` field is actually an internal side-routing
+  bitmask that flips during operation. `rotationRole:"internal-routing"` explains why the
+  value changes even though the block is not a player-rotatable facing. Existing gates in a
+  load can therefore have nonzero `rotation` without `rotatable:true`.
+
 ### Fixed (startup port fallback)
 
 - The bridge now tries **8095–8104** (previously 8095–8099). Five old Mindustry processes
