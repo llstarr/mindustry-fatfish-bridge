@@ -7,6 +7,7 @@
 - 游戏：Mindustry Desktop **v8 build 160.8**（需先安装并加载 `mindustry-bridge.jar`）。
 - 无 npm 依赖，直接使用 Coopanion 自带的 Node。
 - 许可证：[AGPL-3.0-or-later](LICENSE)；配置项在 `worlds.mindustry.*`。
+- 环境提示词：`ENV_PROMPT.md` 由 World 的 `envPrompt` 注入，除工具用法外还包含 Mindustry 160.8 的开局玩法指南（Triad 初始资源/波次、基础配方、科技解锁限制和基本打法）。
 
 ## 安装
 

@@ -5,6 +5,17 @@
 Build-plan pause/resume and waiting-state release. This also rolls in the pending place,
 validation, plan-display, and shoot fixes from the previous local commit.
 
+### Added (gameplay guide)
+
+- Extension `ENV_PROMPT.md` (injected by World `envPrompt`) now includes a compact
+  Mindustry 160.8 opening guide: Triad's 500 copper / 400 lead / 200 graphite start,
+  gamma's 220 HP, first wave ~360s and 180s wave spacing; copper/lead/coal/sand/titanium
+  sources; graphite/silicon production and power; early block costs and turret ammo;
+  campaign tech-tree research limits; a defend-core → mine → turret+ammo → expand plan;
+  and how to use `md_view`/`md_tiles`/`md_act`/`md_wait` in that loop.
+- Verified the guide's Triad values from the running 160.8 game and block/unit data from
+  the v160.8 sources.
+
 ### Added
 
 - `pause_build`:

@@ -665,7 +665,7 @@ function create(ctx) {
         promptDocs: [{
           key: `worlds.${WORLD_ID}.envPrompt`,
           title: zh ? 'Mindustry 环境提示词' : 'Mindustry environment prompt',
-          description: zh ? '告诉模型怎么用这些工具：先看再做、动作参数、单机限制。' : 'How to use the tools: observe first, action arguments, local-only rules.',
+          description: zh ? '告诉模型怎么用这些工具，并附 Mindustry 160.8 开局玩法指南。' : 'How to use the tools plus a Mindustry 160.8 opening guide.',
           path: ENV_PROMPT_FILE,
           role: 'envPrompt',
           vars: [

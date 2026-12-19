@@ -2,6 +2,10 @@
 
 ## 0.1.3 — 2026-12-19
 
+- `ENV_PROMPT.md` now includes a compact Mindustry 160.8 opening guide (Triad starting
+  resources/wave timing, early recipes and costs, turret ammo, tech-tree research limits,
+  and a defend-core/mine/turret/expand sequence). It is still injected as the World
+  `envPrompt`.
 - Added `pause_build`, `resume_build`, and `cancel_build` actions, plus the `id` argument
   (`build-<tx>-<ty>`); `pause_build` without id/tx/ty pauses all plans. `cancel_build` removes
   the plan and, if present, the ConstructBuild half-built structure.
