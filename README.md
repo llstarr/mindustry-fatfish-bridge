@@ -151,6 +151,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 | `break` | `tx`,`ty`；`instant?: boolean` | 拆除方块；`instant:true` 直接完成 |
 | `pause_build` | 可选 `id` 或 `tx`,`ty` | 暂停指定建造计划；省略 id/tx/ty 则暂停全部建造计划。计划移出 `unit.plans` 并暂存，半成品保留 |
 | `resume_build` | `id` 或 `tx`,`ty` | 恢复指定半成品，重新加入 `unit.plans` 最前；单位必须在建造范围内 |
+| `cancel_build` | `id` 或 `tx`,`ty` | 取消指定计划；若该格有 ConstructBuild 半成品也移除（已投入材料不退回） |
 | `pause` | 无 | 暂停当前游戏（当前规则 `pauseDisabled` 或多人联机时会拒绝）；不控制建造队列 |
 | `resume` | 无 | 继续当前游戏 |
 | `wave` | 无 | 手动触发下一波 |
@@ -165,7 +166,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 - `resume_build` 用 `id` 或 `tx,ty` 找到暂存计划，校验方块/位置/建造范围后重新 `unit.addBuild(plan, false)`，放到队列最前；单位必须在范围内。`id` 格式为 `build-<tx>-<ty>`。
 - `stop` 不清空或暂停建造计划；`move`/`shoot`/`mine` 也不清空计划，但可能把单位带离建造范围，导致计划留在队列等待。
 - `pause` / `resume` 只暂停/继续游戏时间，不控制建造队列。
-- `/state` 的 `buildPlans` 列出所有未完成计划：`id`、`block`、`tx`/`ty`、`rotation`、`state`（`queued`/`building`/`paused`/`orphaned`）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`，有半成品时带 `health`/`maxHealth`。`waiting:true` 表示核心材料不足（或无核心）。
+- `cancel_build` 按 `id` 或 `tx,ty` 移除活动/暂停计划；若该格有 ConstructBuild 半成品，会直接移除（已投入材料不退回）。只想保留半成品去干别的，用 `pause_build`。
+- `/state` 的 `buildPlans` 列出所有未完成计划：`id`、`block`、`tx`/`ty`、`rotation`、`state`（`queued`/`building`/`paused`/`orphaned`）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`，有半成品时带 `health`/`maxHealth`。`missing` 是 `[{item,need,have}]`，按当前进度估算剩余核心材料缺口；`waiting:true` 表示有缺料（或无核心）。
 - 桥接/游戏重启后暂存表可能丢失；桥接会把玩家队伍中无对应计划的 `ConstructBuild` 列为 `orphaned`/`resumable:true`，仍可用 `resume_build` 从半成品恢复。
 
 ## 事件

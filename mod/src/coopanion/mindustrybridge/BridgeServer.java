@@ -733,13 +733,17 @@ public class BridgeServer{
         put(out, "resumable", bool(!inQueue));
         Tile tile = Vars.world != null ? Vars.world.tile(plan.x, plan.y) : null;
         ConstructBuild cb = tile != null && tile.build instanceof ConstructBuild c && !c.activeDeconstruct && c.current == plan.block ? c : null;
-        put(out, "progress", num(cb != null ? cb.progress : 0f));
+        float progress = cb != null ? cb.progress : 0f;
+        put(out, "progress", num(progress));
         if(cb != null){
             put(out, "health", num(cb.health));
             put(out, "maxHealth", num(cb.maxHealth));
         }
         put(out, "inRange", bool(unit != null && unit.within(plan, buildRangeFor(unit))));
-        put(out, "waiting", bool(waitingForBuild(plan.block, team)));
+        JsonValue missing = arr();
+        boolean waiting = collectMissing(plan.block, team, progress, missing);
+        put(out, "missing", missing);
+        put(out, "waiting", bool(waiting));
         return out;
     }
 
@@ -757,19 +761,29 @@ public class BridgeServer{
             ? Float.MAX_VALUE : unit.type.buildRange;
     }
 
-    private boolean waitingForBuild(Block block, Team team){
+    private boolean collectMissing(Block block, Team team, float progress, JsonValue missing){
         if(block == null || Vars.state == null || Vars.state.rules == null) return true;
         if(Vars.state.rules.infiniteResources || (team != null && team.rules() != null && team.rules().infiniteResources)) return false;
         CoreBuild core = team != null ? team.core() : null;
-        if(core == null || core.items == null) return true;
+        boolean waiting = core == null || core.items == null;
+        float remainingFraction = 1f - Mathf.clamp(progress);
         if(block.requirements != null){
             for(ItemStack req : block.requirements){
                 if(req == null || req.item == null) continue;
-                int need = Math.min(Mathf.round(req.amount * Vars.state.rules.buildCostMultiplier), 1);
-                if(need > 0 && !core.items.has(req.item, need)) return true;
+                int full = Mathf.round(req.amount * Vars.state.rules.buildCostMultiplier);
+                int need = Math.max(0, Mathf.round(full * remainingFraction));
+                int have = core != null && core.items != null ? core.items.get(req.item) : 0;
+                if(need > have){
+                    JsonValue item = obj();
+                    put(item, "item", str(req.item.name));
+                    put(item, "need", num((long)need));
+                    put(item, "have", num((long)have));
+                    missing.addChild(item);
+                    waiting = true;
+                }
             }
         }
-        return false;
+        return waiting;
     }
 
     private void prunePausedBuilds(){
@@ -1221,6 +1235,7 @@ public class BridgeServer{
                 case "break" -> ok = actBreak(args, result);
                 case "pause_build" -> ok = actPauseBuild(args, result);
                 case "resume_build" -> ok = actResumeBuild(args, result);
+                case "cancel_build" -> ok = actCancelBuild(args, result);
                 case "pause" -> ok = setPaused(true, result);
                 case "resume" -> ok = setPaused(false, result);
                 case "wave" -> ok = actWave(result);
@@ -1397,6 +1412,46 @@ public class BridgeServer{
             }
             put(result, "message", str("已把 " + block.name + " 加入建造队列，位置 (" + tilePos[0] + ", " + tilePos[1] + ")。单位会在建造范围内开始施工。"));
         }
+        return true;
+    }
+
+    private boolean actCancelBuild(JsonValue args, JsonValue result){
+        Unit unit = requireUnit(result);
+        if(unit == null) return false;
+        String id = args.getString("id", "");
+        int[] pos = parseBuildPlanId(id);
+        if(pos == null) pos = tilePos(args);
+        if(pos == null){
+            fail(result, "cancel_build 需要 id（build-<tx>-<ty>）或 tx/ty");
+            return false;
+        }
+        if(Vars.world == null){
+            fail(result, "当前没有载入地图");
+            return false;
+        }
+        String key = buildPlanId(pos[0], pos[1]);
+        BuildPlan active = findActivePlan(unit, key, null);
+        BuildPlan paused = pausedBuilds.get(key);
+        Tile tile = Vars.world.tile(pos[0], pos[1]);
+        ConstructBuild cb = tile != null && tile.build instanceof ConstructBuild c && !c.activeDeconstruct ? c : null;
+        if(active == null && paused == null && cb == null){
+            fail(result, "找不到可取消的建造计划或半成品: " + key);
+            return false;
+        }
+        if(active != null) removeActivePlan(unit, active);
+        pausedBuilds.remove(key);
+        Block block = active != null ? active.block : (paused != null ? paused.block : null);
+        if(block == null && cb != null) block = cb.current;
+        boolean removedHalf = false;
+        if(cb != null && block != null && tile != null && cb.current == block){
+            Call.deconstructFinish(tile, block, unit);
+            removedHalf = true;
+        }
+        String name = block != null ? block.name : "?";
+        put(result, "message", str("已取消建造 " + name + " 于 (" + pos[0] + ", " + pos[1] + ")"
+            + (removedHalf ? "；半成品已移除（已投入材料不退回）" : "")
+            + (cb != null && block != null && cb.current != block ? "；该格半成品与计划不一致，未动半成品" : "")
+            + "。"));
         return true;
     }
 

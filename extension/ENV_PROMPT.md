@@ -20,6 +20,7 @@
 - `break`：拆除方块，传 `tx`,`ty`；可选 `instant`。
 - `pause_build`：暂停建造。传 `id`（`state.buildPlans[].id`，格式 `build-<tx>-<ty>`）或 `tx`,`ty` 暂停指定计划；**省略 id/tx/ty 则暂停全部建造计划**。计划会从 `unit.plans` 移出并暂存，半成品和进度留在世界里。
 - `resume_build`：恢复建造指定计划，传 `id` 或 `tx`,`ty`。单位必须在建造范围内；不能用 `pause`/`resume` 恢复建造，它们是暂停/继续游戏时间。
+- `cancel_build`：取消指定计划，传 `id` 或 `tx`,`ty`。会从 `unit.plans`/暂停记录中移除；如果该格已有 ConstructBuild 半成品，也会移除它（已投入材料不退回）。只杀掉挂着的计划、不用清除半成品时也可用它；想保留半成品去干别的用 `pause_build`。
 - `pause` / `resume`：暂停/继续当前游戏（多人联机时不要用）；不会暂停/恢复建造队列，用 `pause_build`/`resume_build`。
 - `wave`：手动触发下一波。
 - `new_game`：开新局，传 `map`（先 `md_maps` 看可用地图）和可选 `mode`（`survival` 默认、`sandbox`、`attack`）。
@@ -29,7 +30,7 @@
 - 位置：玩家/敌人/建筑的 `x`,`y` 是世界坐标；`tx`,`ty` 是地块坐标。`md_tiles` 返回地块坐标。
 - 移动是异步的：`move` 返回后单位还在走；到达时会收到 `move_arrived` 事件，也可以再用 `md_view` 看位置。不会寻路时先停下来换条路。
 - 放方块前先用 `md_view` / `md_tiles` 看资源和地形；`place` 会被游戏规则拒绝（已有建筑、地形、核心范围、单位阻挡等），回执会写原因。非 instant 的 `place` 会把方块加入玩家单位的建造队列，目标必须在该单位的建造范围内；超出范围会失败，先用 `move` 靠近再重试。
-- `md_view` 的 `state.buildPlans` 列出所有未完成计划：`id`、`block`、`tx/ty`、`rotation`、`state`（queued/building/paused/orphaned）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`，有半成品时带 `health/maxHealth`。`waiting:true` 表示核心材料不足（或无核心）；计划会保留等待，不要以为它坏了。`state` 为 paused/orphaned 且 `resumable:true` 的计划可用 `resume_build` 恢复。
+- `md_view` 的 `state.buildPlans` 列出所有未完成计划：`id`、`block`、`tx/ty`、`rotation`、`state`（queued/building/paused/orphaned）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`，有半成品时带 `health/maxHealth`。`missing` 是 `[{item,need,have}]`，表示按当前进度估算还缺哪些核心材料；`waiting:true` 表示有缺料（或无核心）；计划会保留等待，不要以为它坏了。`state` 为 paused/orphaned 且 `resumable:true` 的计划可用 `resume_build` 恢复。卡住的计划可用 `cancel_build` 清理。
 - `pause_build` 暂停后单位可以去 `move`/`shoot`/`mine`；`stop` 只停移动/开火/采矿，不会清掉或暂停 `unit.plans` 里的建造计划（要暂停建造用 `pause_build`）。
 - `new_game` 会覆盖当前局；除非主人明确让你开新局，否则不要调用，尤其不要在主人正在玩的时候调用。
 - 只操作本地单机/主机游戏；不要在多人服务器里用这些动作干扰别人。

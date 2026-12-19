@@ -16,11 +16,17 @@ validation, plan-display, and shoot fixes from the previous local commit.
   - Accepts `id` or `tx,ty`.
   - Validates the block, tile, build range, and re-adds the plan at the front of `unit.plans`.
   - Can recover an orphaned ConstructBuild after a bridge/game restart.
+- `cancel_build`:
+  - Accepts `id` or `tx,ty`.
+  - Removes the active or paused plan; if the tile has a ConstructBuild half-built structure,
+    it is removed too (already-spent materials are not refunded).
 - `/state` now includes `buildPlans` / `buildPlanCount`:
   - `id`, `block`, `tx`/`ty`, `rotation`, `state` (`queued`/`building`/`paused`/`orphaned`),
-    `paused`, `inQueue`, `resumable`, `progress`, `inRange`, `waiting`, and `health`/`maxHealth`
-    when a ConstructBuild exists.
-  - `waiting:true` reports missing core resources (or no core); plans remain queued.
+    `paused`, `inQueue`, `resumable`, `progress`, `inRange`, `waiting`, `missing`, and
+    `health`/`maxHealth` when a ConstructBuild exists.
+  - `missing` is a list of `{item, need, have}` core-resource deficits estimated from the
+    remaining build cost; `waiting:true` reports missing materials (or no core). Plans remain
+    queued/waiting instead of being removed.
 - Extension 0.1.3 exposes `pause_build`/`resume_build`, the `id` argument, and
   `state.buildPlans` documentation.
 

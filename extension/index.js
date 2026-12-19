@@ -435,13 +435,13 @@ function create(ctx) {
     },
     {
       name: `${TOOL_PREFIX}act`,
-      description: '执行一个 Mindustry 动作：move（x,y 或 tx,ty）、stop、shoot（target 或 x,y；on=false 停火）、mine（tx,ty）、place（block,tx,ty,rotation,instant）、break（tx,ty,instant）、pause_build（可选 id 或 tx,ty；省略则暂停全部建造计划）、resume_build（id 或 tx,ty）、pause、resume、wave、new_game（map,mode）。返回动作结果和最新局面。',
+      description: '执行一个 Mindustry 动作：move（x,y 或 tx,ty）、stop、shoot（target 或 x,y；on=false 停火）、mine（tx,ty）、place（block,tx,ty,rotation,instant）、break（tx,ty,instant）、pause_build（可选 id 或 tx,ty；省略则暂停全部建造计划）、resume_build（id 或 tx,ty）、cancel_build（id 或 tx,ty；移除计划，若有半成品一并移除且不退料）、pause、resume、wave、new_game（map,mode）。返回动作结果和最新局面。',
       parameters: {
         type: 'object',
         properties: {
           action: {
             type: 'string',
-            enum: ['move', 'stop', 'shoot', 'mine', 'place', 'break', 'pause_build', 'resume_build', 'pause', 'resume', 'wave', 'new_game'],
+            enum: ['move', 'stop', 'shoot', 'mine', 'place', 'break', 'pause_build', 'resume_build', 'cancel_build', 'pause', 'resume', 'wave', 'new_game'],
             description: '动作名',
           },
           x: { type: 'number', description: '世界坐标 x（move / shoot）' },
