@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.1.2 — 2026-12-19
+
+Extension npm/market metadata release. The Mindustry mod stays at 0.1.1.
+
+### Changed
+
+- `extension/package.json`:
+  - `author` changed from `Coopanion contributors` to `llstarr`.
+  - Added `repository`, `homepage`, and `bugs` links.
+  - Added `cortico.locales` (Chinese and English display names/descriptions).
+  - Version bumped to `0.1.2`; `CHANGELOG.md` added to `files`.
+- Added `extension/CHANGELOG.md` with per-version sections for the npm package.
+- Extension `md_diag` build string now reports `0.1.2`.
+- Extension README now points npm/market users at the published package and uses
+  repo-absolute links.
+- No tool, event, or API behavior changed.
+
 ## v0.1.1 — 2026-12-19
 
 Patch release for Mindustry Mod Browser metadata; no gameplay/API changes.

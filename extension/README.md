@@ -1,14 +1,16 @@
 # cortico-world-mindustry（Coopanion World 扩展）
 
-把游戏内 [Mindustry Bridge 模组](../mod/) 的本机 HTTP JSON 接口翻成 Coopanion 桌宠可调用的 `md_*` 工具和事件。
+把游戏内 [Mindustry Bridge 模组](https://github.com/llstarr/mindustry-fatfish-bridge/tree/main/mod) 的本机 HTTP JSON 接口翻成 Coopanion 桌宠可调用的 `md_*` 工具和事件。
 
 - 依赖：Coopanion **0.2.28**（World API 6）已联调；其他兼容 API 6 的版本未验证。
 - 平台：Windows 10/11 x64；扩展的 `package.json` 声明 `os: ["win32"]`。
 - 游戏：Mindustry Desktop **v8 build 160.8**（需先安装并加载 `mindustry-bridge.jar`）。
 - 无 npm 依赖，直接使用 Coopanion 自带的 Node。
-- 许可证：[AGPL-3.0-or-later](../LICENSE)；配置项在 `worlds.mindustry.*`。
+- 许可证：[AGPL-3.0-or-later](LICENSE)；配置项在 `worlds.mindustry.*`。
 
 ## 安装
+
+> 发布到 npm 后，可在 Coopanion 扩展页搜索 `cortico-world-mindustry`（或 Mindustry）安装，或执行 `npm i cortico-world-mindustry`。下面是本地/仓库安装方式。
 
 ### 方式一：脚本
 
@@ -72,7 +74,7 @@ Windows 的 Program Files 目录可能需要管理员权限；没有权限时可
 | `wave` | 无 | 手动触发下一波 |
 | `new_game` | `map`；`mode?: survival / sandbox / attack` | 开新局；**覆盖当前局** |
 
-`x`/`y` 是世界坐标，`tx`/`ty` 是地块坐标（1 格 = 8 世界单位）。完整说明与参数示例见根目录 [README](../README.md)。
+`x`/`y` 是世界坐标，`tx`/`ty` 是地块坐标（1 格 = 8 世界单位）。完整说明与参数示例见[根目录 README](https://github.com/llstarr/mindustry-fatfish-bridge/blob/main/README.md)。
 
 ## 事件
 
@@ -111,4 +113,4 @@ Windows 的 Program Files 目录可能需要管理员权限；没有权限时可
 - 只连接 `127.0.0.1` 的桥接，不要暴露公网。
 - 只面向本地单机/主机；`new_game` 会覆盖当前局，调用前先问主人/保存。
 - 移动/开火/采矿期间会临时屏蔽主人对玩家单位的键鼠移动输入；`stop` 释放。
-- 完整安全说明见根目录 [README](../README.md#安全与边界)。
+- 完整安全说明见[根目录 README](https://github.com/llstarr/mindustry-fatfish-bridge/blob/main/README.md#安全与边界)。

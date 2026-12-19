@@ -1,10 +1,19 @@
 {
   "name": "cortico-world-mindustry",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "description": "Mindustry bridge World for Coopanion/Cortico: read the local game state, command the player's unit, build/break, pause/resume and start maps via a local Mindustry mod.",
-  "author": "Coopanion contributors",
+  "author": "llstarr",
   "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/llstarr/mindustry-fatfish-bridge.git",
+    "directory": "extension"
+  },
+  "homepage": "https://github.com/llstarr/mindustry-fatfish-bridge#readme",
+  "bugs": {
+    "url": "https://github.com/llstarr/mindustry-fatfish-bridge/issues"
+  },
   "main": "./index.js",
   "keywords": [
     "cortico-world",
@@ -25,6 +34,16 @@
     "displayName": "Mindustry（桥接）",
     "description": "通过本机 Mindustry Bridge 模组读取局面、移动/瞄准/开采、放置和拆除方块、暂停/继续、开新局。",
     "webUiClient": "dist/webui.js",
+    "locales": {
+      "zh": {
+        "displayName": "Mindustry（桥接）",
+        "description": "通过本机 Mindustry Bridge 模组读取本地单机 Mindustry 局面，控制玩家单位移动/瞄准/采矿、放置和拆除方块、暂停/继续和开新局。需要先安装并加载对应的 Mindustry 模组。"
+      },
+      "en": {
+        "displayName": "Mindustry (Bridge)",
+        "description": "Local single-player Mindustry world: read the game state and command the player unit, build or remove blocks, pause/resume and start maps. Requires the Mindustry Bridge mod."
+      }
+    },
     "tags": [
       "game",
       "external-setup",
@@ -36,6 +55,7 @@
     "dist/",
     "ENV_PROMPT.md",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ]
 }

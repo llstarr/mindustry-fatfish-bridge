@@ -4,7 +4,7 @@
 
 > **English summary:** A Java mod for Mindustry plus a Coopanion World extension. The mod starts a loopback-only HTTP JSON bridge inside the game; the extension exposes `md_*` tools and events to the desktop pet. Tested with Mindustry 8 build 160.8 desktop and Coopanion 0.2.28 on Windows. No affiliation with Mindustry or Coopanion.
 
-当前版本：**v0.1.1**。许可证：[AGPL-3.0-or-later](LICENSE)。
+当前扩展版本：**0.1.2**；Mindustry 模组：**0.1.1**。许可证：[AGPL-3.0-or-later](LICENSE)。
 
 ## 这是什么
 
