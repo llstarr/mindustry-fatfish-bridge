@@ -50,6 +50,10 @@ validation, plan-display, and shoot fixes from the previous local commit.
   (they may still leave the unit outside build range).
 - `shoot` now rejects units without weapons immediately instead of returning `ok` with
   `unit.shooting=true`; weaponed core units such as gamma still use the normal aim/fire path.
+- Camera follow during AI commands: `DesktopInput` updates the camera in the same `!locked`
+  branch as player movement, so the bridge's input lock stopped the camera from following.
+  `onUpdate` now lerps `Core.camera.position` to the player unit while `botControl` is active
+  (same `smoothcamera` speed), covering `move`, `shoot`, and `mine`.
 
 ## v0.1.2 — 2026-12-19
 

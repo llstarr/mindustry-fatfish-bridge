@@ -14,6 +14,8 @@
 - Documented that `stop` does not pause/clear plans and that `pause`/`resume` affect game
   time, not the build queue.
 - Documented that `shoot` on a unit without weapons now errors instead of returning `ok`.
+- Bridge now keeps the camera following the player unit during AI `move`/`shoot`/`mine`
+  commands even while the input lock is active.
 - `md_diag` build string now reports `0.1.3`.
 - Mod requires Mindustry Bridge 0.1.3 for the new actions and state fields.
 

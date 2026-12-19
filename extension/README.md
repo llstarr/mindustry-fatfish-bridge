@@ -65,7 +65,7 @@ Windows 的 Program Files 目录可能需要管理员权限；没有权限时可
 
 | `action` | 参数 | 说明 |
 |---|---|---|
-| `move` | `x`,`y` 或 `tx`,`ty` | 移动玩家单位；到达时推 `move_arrived` |
+| `move` | `x`,`y` 或 `tx`,`ty` | 移动玩家单位；到达时推 `move_arrived`；AI 命令期间镜头跟随单位 |
 | `stop` | 无 | 停止移动/开火/采矿并释放输入锁；不会清空或暂停建造计划 |
 | `shoot` | `target`（敌方单位 id）或 `x`,`y`/`tx`,`ty`；`on?: boolean` | 瞄准并开火；无武器单位会报错；`on:false` 停火 |
 | `mine` | `tx`,`ty` | 开采地块 |

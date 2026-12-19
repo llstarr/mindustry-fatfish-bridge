@@ -1019,7 +1019,22 @@ public class BridgeServer{
         if(mineTarget != null) active |= driveMine(unit);
         if(aimActive) active |= driveAim(player, unit);
         botControl = active;
+        if(botControl) followCamera(unit);
         monitor(player);
+    }
+
+    /**
+     * DesktopInput updates the camera inside the same !locked block as player movement.
+     * The bridge's input lock therefore stops the camera from following while AI commands
+     * are active even though the unit itself moves. Reproduce the normal follow behavior here.
+     */
+    private void followCamera(Unit unit){
+        try{
+            if(Core.camera == null || unit == null || unit.dead()) return;
+            float speed = Core.settings.getBool("smoothcamera") ? 0.08f : 1f;
+            Core.camera.position.lerpDelta(unit, speed);
+        }catch(Throwable ignored){
+        }
     }
 
     private void ensureInputLock(){

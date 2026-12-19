@@ -111,6 +111,7 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 - HTTP 线程只收发 JSON，不直接碰 `Vars`。
 - 所有 `Vars.state` / `Vars.world` / `Vars.player` 和 `Call.*` 调用都通过 `Core.app.post` 排到游戏主线程；HTTP 线程等待结果。
 - 移动/开火/采矿需要逐帧驱动：模组向 `Vars.control.input.inputLocks` 加一个锁，防止 `DesktopInput` 每帧用键鼠输入覆盖；`stop` 或到达/目标丢失时释放。锁只屏蔽玩家单位的移动输入，不是全局键鼠锁定。
+- `DesktopInput` 的镜头跟随逻辑和玩家移动在同一段 `!locked` 分支里，因此输入锁会顺带停止镜头跟随；`onUpdate` 在 `botControl` 时用相同的 `smoothcamera` 速度把 `Core.camera.position` lerp 到玩家单位，保证 AI 移动/开火/采矿时镜头跟着走。
 - 事件队列用锁保护；`/events` 不需要主线程。切窗口触发的背景暂停/继续不会推送事件，避免刷屏。
 - 开局瞬间玩家尚未落地时不会误报 `player_dead`；只有玩家实际活过再死亡才推。
 
