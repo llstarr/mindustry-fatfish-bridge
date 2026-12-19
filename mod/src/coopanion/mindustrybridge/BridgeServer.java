@@ -692,6 +692,7 @@ public class BridgeServer{
 
         putBuildPlans(root, team, data);
         putResearch(root, team);
+        putOreSummary(root, team);
 
         return root;
     }
@@ -747,6 +748,147 @@ public class BridgeServer{
 
         put(root, "buildPlans", plans);
         put(root, "buildPlanCount", num((long)total));
+    }
+
+    private static final class OrePatch{
+        final Item item;
+        final int minX, minY, maxX, maxY, tiles, nearestX, nearestY;
+        final long distance2;
+
+        OrePatch(Item item, int minX, int minY, int maxX, int maxY, int tiles, int nearestX, int nearestY, long distance2){
+            this.item = item;
+            this.minX = minX;
+            this.minY = minY;
+            this.maxX = maxX;
+            this.maxY = maxY;
+            this.tiles = tiles;
+            this.nearestX = nearestX;
+            this.nearestY = nearestY;
+            this.distance2 = distance2;
+        }
+    }
+
+    private void putOreSummary(JsonValue root, Team team){
+        JsonValue out = obj();
+        int centerX = 0;
+        int centerY = 0;
+        String source = "none";
+        Unit unit = Vars.player != null ? Vars.player.unit() : null;
+        if(unit != null && !unit.dead()){
+            centerX = Mathf.floor(unit.x / Vars.tilesize);
+            centerY = Mathf.floor(unit.y / Vars.tilesize);
+            source = "player";
+        }else{
+            CoreBuild core = team != null ? team.core() : null;
+            if(core != null){
+                centerX = core.tileX();
+                centerY = core.tileY();
+                source = "core";
+            }else if(Vars.world != null){
+                centerX = Vars.world.width() / 2;
+                centerY = Vars.world.height() / 2;
+                source = "mapCenter";
+            }
+        }
+        put(out, "centerX", num((long)centerX));
+        put(out, "centerY", num((long)centerY));
+        put(out, "centerSource", str(source));
+
+        JsonValue items = arr();
+        if(Vars.world != null){
+            int width = Vars.world.width();
+            int height = Vars.world.height();
+            boolean[] visited = new boolean[width * height];
+            int[] queueX = new int[width * height];
+            int[] queueY = new int[width * height];
+            java.util.Map<Item, OrePatch> best = new java.util.HashMap<>();
+            java.util.Map<Item, Integer> counts = new java.util.HashMap<>();
+
+            for(int y = 0; y < height; y++){
+                for(int x = 0; x < width; x++){
+                    int index = y * width + x;
+                    if(visited[index]) continue;
+                    Tile tile = Vars.world.tile(x, y);
+                    Item ore = tile != null && tile.build == null ? MapRenderer.oreAt(tile) : null;
+                    if(ore == null) continue;
+
+                    int head = 0;
+                    int tail = 0;
+                    queueX[tail] = x;
+                    queueY[tail] = y;
+                    tail++;
+                    visited[index] = true;
+                    int minX = x, maxX = x, minY = y, maxY = y;
+                    int tiles = 0;
+                    int nearestX = x, nearestY = y;
+                    long nearestDistance = Long.MAX_VALUE;
+
+                    while(head < tail){
+                        int cx = queueX[head];
+                        int cy = queueY[head];
+                        head++;
+                        tiles++;
+                        if(cx < minX) minX = cx;
+                        if(cx > maxX) maxX = cx;
+                        if(cy < minY) minY = cy;
+                        if(cy > maxY) maxY = cy;
+                        long dx = (long)cx - centerX;
+                        long dy = (long)cy - centerY;
+                        long distance = dx * dx + dy * dy;
+                        if(distance < nearestDistance){
+                            nearestDistance = distance;
+                            nearestX = cx;
+                            nearestY = cy;
+                        }
+
+                        for(int oy = -1; oy <= 1; oy++){
+                            for(int ox = -1; ox <= 1; ox++){
+                                if(ox == 0 && oy == 0) continue;
+                                int nx = cx + ox;
+                                int ny = cy + oy;
+                                if(nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+                                int ni = ny * width + nx;
+                                if(visited[ni]) continue;
+                                Tile neighbor = Vars.world.tile(nx, ny);
+                                Item other = neighbor != null && neighbor.build == null ? MapRenderer.oreAt(neighbor) : null;
+                                if(other != ore) continue;
+                                visited[ni] = true;
+                                queueX[tail] = nx;
+                                queueY[tail] = ny;
+                                tail++;
+                            }
+                        }
+                    }
+
+                    Integer count = counts.get(ore);
+                    counts.put(ore, count == null ? 1 : count + 1);
+                    OrePatch patch = new OrePatch(ore, minX, minY, maxX, maxY, tiles, nearestX, nearestY, nearestDistance);
+                    OrePatch current = best.get(ore);
+                    if(current == null || patch.distance2 < current.distance2){
+                        best.put(ore, patch);
+                    }
+                }
+            }
+
+            for(Item item : Vars.content.items()){
+                OrePatch patch = best.get(item);
+                if(patch == null) continue;
+                JsonValue entry = obj();
+                put(entry, "item", str(item.name));
+                put(entry, "nearestX", num((long)patch.nearestX));
+                put(entry, "nearestY", num((long)patch.nearestY));
+                put(entry, "distance", num(Math.round(Math.sqrt(patch.distance2) * 10.0) / 10.0));
+                put(entry, "x1", num((long)patch.minX));
+                put(entry, "y1", num((long)patch.minY));
+                put(entry, "x2", num((long)patch.maxX));
+                put(entry, "y2", num((long)patch.maxY));
+                put(entry, "tiles", num((long)patch.tiles));
+                put(entry, "patchCount", num((long)counts.getOrDefault(item, 0)));
+                items.addChild(entry);
+            }
+        }
+        put(out, "items", items);
+        put(root, "oreSummary", out);
     }
 
     private void putResearch(JsonValue root, Team team){

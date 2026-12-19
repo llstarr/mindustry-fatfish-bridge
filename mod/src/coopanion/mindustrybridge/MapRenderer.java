@@ -3,6 +3,7 @@ package coopanion.mindustrybridge;
 import arc.math.Mathf;
 import mindustry.Vars;
 import mindustry.content.Blocks;
+import mindustry.content.Items;
 import mindustry.game.Team;
 import mindustry.gen.Building;
 import mindustry.gen.Groups;
@@ -85,7 +86,7 @@ public final class MapRenderer{
         int padLeft = 46;
         int padTop = 30;
         int padRight = 10;
-        int padBottom = 82;
+        int padBottom = 112;
         int imageWidth = Math.max(padLeft + mapPxWidth + padRight, 460);
         int imageHeight = padTop + mapPxHeight + padBottom;
 
@@ -212,7 +213,13 @@ public final class MapRenderer{
         drawLegendItem(g, imageWidth, cursor, PLAYER, false, "Player unit");
         drawLegendItem(g, imageWidth, cursor, ENEMY, false, "Enemy");
         drawLegendItem(g, imageWidth, cursor, brighten(teamColor(playerTeam), 0.15f), true, "Building (team color)");
-        drawLegendItem(g, imageWidth, cursor, ORE, true, "Ore / mineral");
+        drawLegendItem(g, imageWidth, cursor, oreColor(Items.copper), true, "Copper");
+        drawLegendItem(g, imageWidth, cursor, oreColor(Items.lead), true, "Lead");
+        drawLegendItem(g, imageWidth, cursor, oreColor(Items.coal), true, "Coal");
+        drawLegendItem(g, imageWidth, cursor, oreColor(Items.sand), true, "Sand");
+        drawLegendItem(g, imageWidth, cursor, oreColor(Items.titanium), true, "Titanium");
+        drawLegendItem(g, imageWidth, cursor, oreColor(Items.scrap), true, "Scrap");
+        drawLegendItem(g, imageWidth, cursor, oreColor(Items.thorium), true, "Thorium");
         drawLegendItem(g, imageWidth, cursor, CONSTRUCTING, true, "Constructing");
         drawLegendItem(g, imageWidth, cursor, Color.GRAY, true, "Wall");
         g.setColor(MUTED);
@@ -263,14 +270,38 @@ public final class MapRenderer{
         return padTop + (y1 + 1 - worldY / Vars.tilesize) * scale;
     }
 
+    public static Item oreAt(Tile tile){
+        if(tile == null) return null;
+        Block floor = tile.floor();
+        Item drop = floor != null ? floor.itemDrop : null;
+        if(drop == null){
+            Block overlay = tile.overlay();
+            drop = overlay != null ? overlay.itemDrop : null;
+        }
+        return drop;
+    }
+
+    private static Color oreColor(Item item){
+        if(item == null) return ORE;
+        return switch(item.name){
+            case "copper" -> new Color(255, 145, 55);
+            case "lead" -> new Color(188, 112, 255);
+            case "coal" -> new Color(236, 238, 242);
+            case "sand" -> new Color(244, 214, 130);
+            case "titanium" -> new Color(70, 220, 235);
+            case "scrap" -> new Color(160, 230, 80);
+            case "thorium" -> new Color(255, 110, 200);
+            default -> brighten(toAwt(item.color, ORE), 0.2f);
+        };
+    }
+
     private static Color tileColor(Tile tile, Team playerTeam){
         Block floor = tile.floor();
         Color base = toAwt(floor != null ? floor.mapColor : null, new Color(40, 50, 40));
-        Item drop = floor != null ? floor.itemDrop : null;
+        Item drop = oreAt(tile);
         Block overlay = tile.overlay();
-        if(drop == null && overlay != null) drop = overlay.itemDrop;
         if(drop != null){
-            base = mix(base, toAwt(drop.color, ORE), 0.72f);
+            base = mix(base, oreColor(drop), 0.88f);
         }else if(overlay != null && overlay != Blocks.air){
             base = mix(base, toAwt(overlay.mapColor, base), 0.45f);
         }

@@ -58,7 +58,7 @@ Windows 的 Program Files 目录可能需要管理员权限；没有权限时可
 | `md_act` | `action` + 参数 | 执行一个动作，返回动作结果与最新局面 |
 | `md_wait` | `seconds?: 1–20`、`until?: string` | 等一个游戏事件；`until` 可为 `wave`/`game_over`/`world_load`/`core_low`/`player_dead`/`state`/`move_arrived`/`target_lost`/`any` |
 | `md_tiles` | `cx?`、`cy?`、`r?: 1–16` | 读局部地块 |
-| `md_map` | `cx?`、`cy?`、`r?`、`scale?: 1–8` | 返回当前地图的 PNG 缩略图；有坐标刻度和图例；默认全图 4px/格 |
+| `md_map` | `cx?`、`cy?`、`r?`、`scale?: 1–8` | 返回当前地图的 PNG 缩略图；有坐标刻度和分矿种图例；默认全图 4px/格 |
 | `md_maps` | 无 | 列出地图与模式 |
 | `md_diag` | 无 | 连接诊断（端口、`/health`、配置） |
 
@@ -85,6 +85,8 @@ Windows 的 Program Files 目录可能需要管理员权限；没有权限时可
 `md_view` 的 `state.buildPlans` 会列出未完成计划：`id`、`block`、`tx/ty`、`state`（queued/building/paused/orphaned）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`，有半成品时带 `health/maxHealth`。`missing` 是 `[{item,need,have}]`，列出按当前进度估算还缺的核心材料；`waiting:true` 表示缺料（或无核心），计划会保留等待。暂停/失效的计划可用 `resume_build` 恢复，`id` 格式是 `build-<tx>-<ty>`；挂着的计划可用 `cancel_build` 清理。
 
 `state.research` 在战役中列出 `researchable`（名称、类型、剩余 cost、缺料 missing、是否 ready）和 `unlocked`，以及 `researchableCount`/`unlockedCount`；非战役时 `allUnlocked:true`、`researchable:[]`。`md_act research name=<id>` 使用 160.8 的 `TechTree` 节点要求、核心材料、前置节点/目标和 `unlock()`/`save()` 逻辑；这是一次性完整研究，不足时不会消耗材料。
+
+`state.oreSummary` 给出扫描全图后每种矿（floor/overlay 的 itemDrop）**最近一片**的摘要：`centerX/centerY/centerSource`，以及 `items[]` 的 `item`、`nearestX/nearestY`、`distance`、`x1/y1/x2/y2`（包围盒）、`tiles`、`patchCount`。它只跳过已有建筑的格子；`md_map` 的矿色：铜橙、铅紫、煤浅灰、砂浅黄、钛青、废料黄绿、钍粉，图例已分列。
 
 ## 事件
 

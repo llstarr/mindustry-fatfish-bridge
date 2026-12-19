@@ -106,6 +106,7 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 - `cores`、`units`、`enemies`、`buildings`：最多 64 条列表（`cores` 16 条）；建筑只列玩家/核心 900 世界单位内的非核心建筑。计划/施工中的 `ConstructBuild` 会在 `buildings` 里显示目标方块的 `block` 名称，并带 `planned: true`、`constructing`/`deconstructing`、`progress`，不把内部 `build1` 当成真建筑；`/tiles` 同样带这些字段
 - `buildPlans`：所有未完成建造计划（最多 64 条）和 `buildPlanCount`。字段：`id`、`block`、`tx`/`ty`、`rotation`、`state`（`queued`/`building`/`paused`/`orphaned`）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`；有半成品时带 `health`/`maxHealth`。`missing` 是 `[{item,need,have}]`，按当前进度估算还缺的核心材料；`waiting:true` 表示有缺料（或无核心）。`orphaned` 是桥接/游戏重启后仍存在、但没有活动 `BuildPlan` 的半成品，可用 `resume_build` 恢复，或用 `cancel_build` 移除
 - `research`：`campaign`、`planet`、`allUnlocked`；战役中给 `researchable`（`name`、`type`、`cost`、`missing`、`ready`）、`unlocked`、对应计数；各列表最多 64 条
+- `oreSummary`：`centerX`/`centerY`/`centerSource`；`items[]` 按矿种给最近矿片的 `nearestX`/`nearestY`、`distance`、`x1/y1/x2/y2`、`tiles` 和全图 `patchCount`。矿片按同种 floor/overlay `itemDrop` 的 8 邻接连通扫描，忽略被建筑占据的格子
 - `unitCount`、`enemyCount`、`buildingCount`、`coreCount`、`nearbyRadius`
 
 事件类型：`wave`、`game_over`、`world_load`、`state`（只记录进出主菜单）、`core_low`、`player_dead`、`move_arrived`、`target_lost`、`mine_done`。

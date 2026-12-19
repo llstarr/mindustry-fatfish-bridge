@@ -463,7 +463,7 @@ function create(ctx) {
   const tools = [
     {
       name: `${TOOL_PREFIX}view`,
-      description: '读当前 Mindustry 局面：波次、核心血量、资源、玩家单位、己方单位、敌人、附近建筑、未完成建造计划 buildPlans（含暂停和半成品）以及科技 research（可研究/已解锁）。默认截断单位/敌人/建筑列表；要完整列表传 full=true。',
+      description: '读当前 Mindustry 局面：波次、核心血量、资源、玩家单位、己方单位、敌人、附近建筑、未完成建造计划 buildPlans（含暂停和半成品）、科技 research（可研究/已解锁）以及 oreSummary（各种矿最近一片的范围/距离）。默认截断单位/敌人/建筑列表；要完整列表传 full=true。',
       parameters: {
         type: 'object',
         properties: {
@@ -564,7 +564,7 @@ function create(ctx) {
     },
     {
       name: `${TOOL_PREFIX}map`,
-      description: '把当前地图渲染成 PNG 缩略图并作为图片返回。默认全图、4 像素/格；可传 r（以玩家/核心或 cx,cy 为中心的半径，地块坐标）、scale（1–8 像素/格）和 cx,cy。图内有坐标刻度与颜色图例：核心金、玩家白/青、敌人红、建筑按队伍色、矿石按矿物色、施工黄框。',
+      description: '把当前地图渲染成 PNG 缩略图并作为图片返回。默认全图、4 像素/格；可传 r（以玩家/核心或 cx,cy 为中心的半径，地块坐标）、scale（1–8 像素/格）和 cx,cy。图内有坐标刻度与颜色图例：核心金、玩家白/青、敌人红、建筑按队伍色、铜橙、铅紫、煤浅灰、砂浅黄、钛青、废料黄绿、钍粉、施工黄框。',
       parameters: {
         type: 'object',
         properties: {
@@ -585,7 +585,7 @@ function create(ctx) {
         if (args.scale !== undefined) params.set('scale', String(args.scale))
         const query = params.toString()
         const result = await fetchBinary(`/map.png${query ? `?${query}` : ''}`)
-        const text = `Mindustry 地图 PNG（${result.bytes.length} 字节${query ? `，${query}` : '，全图默认 scale=4'}）。图中含坐标刻度与图例：金=核心，白/青=玩家单位，红=敌人，队伍色=建筑/单位，矿物色=矿石，黄框=施工中，灰=墙体。`
+        const text = `Mindustry 地图 PNG（${result.bytes.length} 字节${query ? `，${query}` : '，全图默认 scale=4'}）。图中含坐标刻度与图例：金=核心，白/青=玩家单位，红=敌人，队伍色=建筑/单位，铜橙/铅紫/煤浅灰/砂浅黄/钛青/废料黄绿/钍粉=矿石，黄框=施工中，灰=墙体。精确矿点范围看 md_view 的 state.oreSummary。`
         return {
           text,
           blobs: [{

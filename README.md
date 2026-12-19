@@ -134,7 +134,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 | `md_act` | `action` + 动作参数 | 执行一个动作，返回动作结果和最新局面 |
 | `md_wait` | `seconds?: 1–20`（默认 8）、`until?: string`（默认 `any`） | 等下一个游戏事件；`until` 可用 `wave` / `game_over` / `world_load` / `core_low` / `player_dead` / `state` / `move_arrived` / `target_lost` |
 | `md_tiles` | `cx?`、`cy?`、`r?: 1–16` | 读地图局部地块（方块、地面、矿物/覆盖、队伍、建筑血量）；省略中心则用玩家所在格 |
-| `md_map` | `cx?`、`cy?`、`r?`、`scale?: 1–8` | 返回整张地图/局部 PNG 缩略图；有坐标刻度、图例，核心/玩家/敌人/建筑/矿石/施工中上色 |
+| `md_map` | `cx?`、`cy?`、`r?`、`scale?: 1–8` | 返回整张地图/局部 PNG 缩略图；有坐标刻度、分矿种图例，核心/玩家/敌人/建筑/施工中/各矿种上色 |
 | `md_maps` | 无 | 列出可用地图及可用模式 |
 | `md_diag` | 无 | 连接诊断：扫描到的桥接端口、`/health`、当前配置 |
 
@@ -178,6 +178,16 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 - `research` 目标用 `name`（科技树节点 content 的 id，如 `conveyor`、`silicon-smelter`）或 `block` 别名。前置科技必须已解锁、科技树目标（Research/区块目标）必须完成。
 - 计算节点 `requirements` 与 `finishedRequirements` 的剩余量；只有核心一次性备足剩余材料才会扣料并解锁，否则不扣料，回执 `missing` 列出缺项。成功后设置完成需求、`content.unlock()`、同步父节点、`node.save()` 并触发 `ResearchEvent`。
 - `/state` 的 `research` 在战役中列出 `researchable`（`name`、`type`、`cost`、`missing`、`ready`）、`unlocked` 以及计数；非战役时 `researchable:[]`、`allUnlocked:true`。列表最多 64 条，完整计数在 `researchableCount`/`unlockedCount`。
+
+### 附近矿点（`oreSummary`）
+
+`/state` 的 `oreSummary` 扫描全图 floor/overlay 的 `itemDrop`，按 8 邻接把同种矿分成矿片，并给出每种矿**最近一片**：
+
+- `centerX`/`centerY`/`centerSource`：来自玩家单位或核心；
+- `items[].item`、`nearestX`/`nearestY`、`distance`（到中心的地块距离）；
+- `items[].x1/y1/x2/y2`（最近矿片的包围盒）、`tiles`（该片格数）、`patchCount`（全图该矿片数）。
+
+已建成建筑覆盖的格子不参与统计。`md_map` 的矿种颜色为铜橙、铅紫、煤浅灰、砂浅黄、钛青、废料黄绿、钍粉，图例分列；两者配合比只看图猜矿更可靠。
 
 ## 事件
 

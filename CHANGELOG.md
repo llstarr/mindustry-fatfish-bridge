@@ -22,6 +22,16 @@ validation, plan-display, and shoot fixes from the previous local commit.
   nodes (names, type, remaining cost, missing, ready) plus counts; non-campaign maps report
   `allUnlocked:true`.
 
+### Added (ore readability)
+
+- `/map.png` now uses distinct per-ore colors (copper orange, lead violet, coal light gray,
+  sand pale yellow, titanium cyan, scrap lime, thorium pink) with a per-ore legend instead of
+  a single "Ore / mineral" swatch.
+- `/state.oreSummary` scans floor/overlay item drops, groups 8-connected same-item patches and
+  reports each ore's nearest patch: center/source, nearest tile, distance, bounding box,
+  tile count and total patch count. Built tiles are skipped. This gives the AI numeric ore
+  locations instead of making it guess from the thumbnail.
+
 ### Added (gameplay guide)
 
 - Extension `ENV_PROMPT.md` (injected by World `envPrompt`) now includes a compact

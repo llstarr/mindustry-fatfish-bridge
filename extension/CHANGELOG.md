@@ -2,6 +2,10 @@
 
 ## 0.1.3 — 2026-12-19
 
+- `md_map` now renders distinct colors for copper/lead/coal/sand/titanium/scrap/thorium
+  with per-ore legend entries.
+- `md_view` exposes `state.oreSummary`: nearest patch ranges/distances per ore, with
+  center/source and patch counts.
 - Added `md_map` tool: fetches `/map.png` as an image blob, with optional crop center/radius
   and scale; coordinates and legend are rendered in the image.
 - Added `research` action for campaign TechTree research (`name`/`block`); `/state.research`
