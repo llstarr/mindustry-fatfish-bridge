@@ -5,6 +5,15 @@
 Build-plan pause/resume and waiting-state release. This also rolls in the pending place,
 validation, plan-display, and shoot fixes from the previous local commit.
 
+### Fixed (startup port fallback)
+
+- The bridge now tries **8095–8104** (previously 8095–8099). Five old Mindustry processes
+  still running on 8095–8099 caused a `BindException: Address already in use` and the new
+  process could not start its bridge. The failure message now names the occupied range and
+  suggests closing other instances / setting `MINDUSTRY_BRIDGE_PORT`. The extension also
+  scans 8095–8104; endpoint files from any port are still discovered. This is a port
+  exhaustion issue, not an exception in the new building/power code.
+
 ### Added (block details interface)
 
 - `GET /block?name=<id>` (or `tx=&ty=`) returns a block/building definition similar to the

@@ -10,7 +10,7 @@
 
 | 组件 | 目录 | 作用 |
 |---|---|---|
-| Mindustry 模组 | [`mod/`](mod/) | 在游戏进程内启动 `127.0.0.1` 的 HTTP JSON 服务（默认 8095，顺延到 8099），把请求切到游戏主线程执行 |
+| Mindustry 模组 | [`mod/`](mod/) | 在游戏进程内启动 `127.0.0.1` 的 HTTP JSON 服务（默认 8095，顺延到 8104），把请求切到游戏主线程执行 |
 | Coopanion World 扩展 | [`extension/`](extension/) | 轮询桥接服务，向桌宠提供 `md_*` 工具和 `mindustry.*` 事件 |
 
 仓库不包含 Mindustry、Coopanion 或任何第三方二进制；它们需要自行安装。
@@ -20,7 +20,7 @@
 ```mermaid
 flowchart LR
     Pet["Coopanion 桌宠 / 模型"] -->|md_view / md_act / md_wait ...| Ext["cortico-world-mindustry<br/>（World 扩展，Node）"]
-    Ext -->|HTTP JSON<br/>127.0.0.1:8095–8099| Mod["mindustry-bridge<br/>（Java 模组，游戏进程内）"]
+    Ext -->|HTTP JSON<br/>127.0.0.1:8095–8104| Mod["mindustry-bridge<br/>（Java 模组，游戏进程内）"]
     Mod -->|Core.app.post<br/>游戏主线程| Game["Mindustry 160.8<br/>Vars.state / world / player、Call、Build"]
     Game -->|快照 / 事件| Mod
     Mod -->|/state、/events、/act| Ext
@@ -55,7 +55,7 @@ flowchart LR
 
 1. **完全重启 Mindustry**（只回主菜单不够）。
 2. 在游戏内 **Mods** 里确认 **Mindustry Bridge** 已启用。
-3. 确认桥接服务在跑：浏览器/终端访问 `http://127.0.0.1:8095/health`；如果 8095 被占用，会顺延到 8096–8099。返回 JSON 且 `"service":"mindustry-bridge"` 即成功。
+3. 确认桥接服务在跑：浏览器/终端访问 `http://127.0.0.1:8095/health`；如果 8095 被占用，会顺延到 8096–8104。返回 JSON 且 `"service":"mindustry-bridge"` 即成功。
 
 ### 2. 安装 Coopanion 扩展
 
@@ -238,13 +238,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `baseUrl` | 空 | 留空自动发现（端点文件 + 端口 8095–8099）；可填 `http://127.0.0.1:8095` |
+| `baseUrl` | 空 | 留空自动发现（端点文件 + 端口 8095–8104）；可填 `http://127.0.0.1:8095` |
 | `pollSeconds` | 2 | 事件轮询间隔（1–30 秒） |
 | `watch` | true | 是否主动把事件推给桌宠 |
 | `timeoutMs` | 5000 | 单次 HTTP 超时（毫秒） |
 | `maxChars` | 12000 | 单次工具回执上限（字符），超出时压缩列表/摘要 |
 
-端口和端点：桥接只绑定 `127.0.0.1`，默认端口 **8095**，被占用时尝试 **8096–8099**；同时在 `%LOCALAPPDATA%\MindustryBridge\endpoints\mindustry-<pid>.json` 写端点文件。模组也支持 `MINDUSTRY_BRIDGE_PORT` 环境变量或 `-Dmindustry.bridge.port=<端口>` 覆盖起始端口。扩展扫描的端口范围是固定的 8095–8099，所以自定义端口时请同时在扩展配置里填写 `baseUrl`。
+端口和端点：桥接只绑定 `127.0.0.1`，默认端口 **8095**，被占用时尝试 **8096–8104**；同时在 `%LOCALAPPDATA%\MindustryBridge\endpoints\mindustry-<pid>.json` 写端点文件。模组也支持 `MINDUSTRY_BRIDGE_PORT` 环境变量或 `-Dmindustry.bridge.port=<端口>` 覆盖起始端口。扩展扫描的端口范围是固定的 8095–8104，所以自定义端口时请同时在扩展配置里填写 `baseUrl`。
 
 ## 安全与边界
 
@@ -274,12 +274,12 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 
 1. **Coopanion 显示未连接 / `md_diag` 找不到桥接**
    - 确认 Mindustry 已**完全重启**，并且 Mods 里启用了 **Mindustry Bridge**。
-   - 访问 `http://127.0.0.1:8095/health`；不返回就看 8096–8099 哪个端口在跑，或把该地址填到 `worlds.mindustry.baseUrl`。
+   - 访问 `http://127.0.0.1:8095/health`；不返回就看 8096–8104 哪个端口在跑，或把该地址填到 `worlds.mindustry.baseUrl`。
    - 检查 `%LOCALAPPDATA%\MindustryBridge\endpoints\` 有没有 `mindustry-*.json`。
    - 看 Mindustry 日志（`%APPDATA%\Mindustry\last_log.txt`）有没有 `mindustry-bridge` 启动/端口绑定错误。
    - 确认 Coopanion 已重启，World 页里 `worlds.mindustry.enabled` 为 true。
 2. **端口 8095 被占用**
-   - 模组会自动尝试 8096–8099；如果用了自定义端口，扩展配置里填 `baseUrl`。
+   - 模组会自动尝试 8096–8104；如果用了自定义端口，扩展配置里填 `baseUrl`。
 3. **动作返回“当前没有可控的玩家单位”**
    - 游戏可能在主菜单、玩家未落地/已死亡，或当前不是本地玩家；先 `md_view` 看 `game.state` 和 `player`。
 4. **`place` 失败**

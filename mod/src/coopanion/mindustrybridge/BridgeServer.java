@@ -105,7 +105,8 @@ public class BridgeServer{
     public static final String VERSION = "0.1.3";
 
     private static final int DEFAULT_PORT = 8095;
-    private static final int PORT_TRIES = 5;
+    /** Try 8095-8104; older Mindustry instances can otherwise hold all five legacy ports. */
+    private static final int PORT_TRIES = 10;
     private static final long STATE_TIMEOUT_MS = 5000L;
     private static final long ACTION_TIMEOUT_MS = 8000L;
     private static final long MAP_TIMEOUT_MS = 20000L;
@@ -188,7 +189,8 @@ public class BridgeServer{
                 }
             }
         }
-        throw last != null ? last : new IOException("no free port for mindustry-bridge");
+        throw new IOException("no free port in " + base + "-" + (base + PORT_TRIES - 1)
+            + "; close other Mindustry instances or set MINDUSTRY_BRIDGE_PORT", last);
     }
 
     private void register(HttpServer server){

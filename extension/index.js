@@ -12,7 +12,7 @@ const ENV_PROMPT_FILE = fileURLToPath(new URL('./ENV_PROMPT.md', import.meta.url
 const TOOL_PREFIX = 'md_'
 const SERVICE = 'mindustry-bridge'
 const PORT_FIRST = 8095
-const PORT_LAST = 8099
+const PORT_LAST = 8104
 const PUSH_TYPES = new Set(['wave', 'game_over', 'world_load', 'state', 'core_low', 'player_dead'])
 const ACT_KEYS = ['x', 'y', 'tx', 'ty', 'block', 'rotation', 'instant', 'on', 'target', 'map', 'mode', 'id', 'name']
 
@@ -72,7 +72,7 @@ async function httpJson(base, path, options = {}) {
   }
 }
 
-/** 端点文件 + 8095–8099 端口扫描，找出活着的 Mindustry Bridge。 */
+/** 端点文件 + 8095–8104 端口扫描，找出活着的 Mindustry Bridge。 */
 async function discoverWindows(config) {
   const found = []
   const seen = new Set()
@@ -99,21 +99,24 @@ async function discoverWindows(config) {
     if (!seen.has(port)) found.push({ port, fileRole: undefined })
   }
 
-  const alive = []
   const timeoutMs = Math.min(Number(config.timeoutMs) || 5000, 1500)
-  for (const candidate of found) {
+  const checks = found.map(async (candidate) => {
     const base = `http://127.0.0.1:${candidate.port}`
     const health = await httpJson(base, '/health', { timeoutMs })
-    if (!health.ok || !health.json || health.json.service !== SERVICE) continue
-    alive.push({
+    if (!health.ok || !health.json || health.json.service !== SERVICE) return null
+    return {
       base,
       port: candidate.port,
       role: health.json.role ?? candidate.fileRole ?? 'unknown',
       pid: health.json.pid ?? candidate.pid,
       startedAt: candidate.startedAt ?? '',
       health: health.json,
-    })
-  }
+    }
+  })
+  // Old game instances can leave endpoint files whose bridges still hold ports but no
+  // longer answer /health. Check candidates in parallel so those timeouts do not delay
+  // discovery of the one responsive current instance.
+  const alive = (await Promise.all(checks)).filter(Boolean)
   return alive
 }
 
@@ -767,7 +770,7 @@ function create(ctx) {
               [`worlds.${WORLD_ID}.baseUrl`]: {
                 type: 'string',
                 title: zh ? '指定桥接地址（留空自动发现）' : 'Base URL (empty = auto)',
-                description: zh ? '例如 http://127.0.0.1:8095；留空时读端点文件并扫描 8095–8099。' : 'e.g. http://127.0.0.1:8095; empty = endpoint files and ports 8095–8099.',
+                description: zh ? '例如 http://127.0.0.1:8095；留空时读端点文件并扫描 8095–8104。' : 'e.g. http://127.0.0.1:8095; empty = endpoint files and ports 8095–8104.',
               },
               [`worlds.${WORLD_ID}.pollSeconds`]: {
                 type: 'integer',

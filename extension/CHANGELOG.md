@@ -2,6 +2,9 @@
 
 ## 0.1.3 — 2026-12-19
 
+- Automatic bridge discovery now scans ports 8095–8104 (was 8095–8099), so a new Mindustry
+  instance can be found when old instances still hold the legacy five ports. Health checks
+  of all endpoint candidates run in parallel so stale bridges no longer serialize timeouts.
 - Added `md_block(name? | tx,ty)` tool for block/building definition details from
   `/block`: localized name/description, cost, power use/production per second, recipe,
   fuels, turret ammo/range, size, drill and repair fields (e.g. mender 18/s,

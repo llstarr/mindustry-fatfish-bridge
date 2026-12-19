@@ -19,7 +19,7 @@
    （自定义数据目录则放到 `<Mindustry 数据目录>\mods`。）
 3. **完全重启 Mindustry**。
 4. 在游戏内 Mods 列表确认 **Mindustry Bridge** 已启用。
-5. 打开 `http://127.0.0.1:8095/health`，返回 `"service":"mindustry-bridge"` 即成功。8095 被占用时会自动尝试 8096–8099。
+5. 打开 `http://127.0.0.1:8095/health`，返回 `"service":"mindustry-bridge"` 即成功。8095 被占用时会自动尝试 8096–8104。
 
 模组默认只绑定 `127.0.0.1`，没有鉴权。**不要做端口转发、反向代理或暴露到公网。**
 
@@ -60,7 +60,7 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 
 ## HTTP API
 
-默认端口 8095，顺延到 8099。启动时还会写 `%LOCALAPPDATA%\MindustryBridge\endpoints\mindustry-<pid>.json`，扩展会读这个文件并扫描 8095–8099。
+默认端口 8095，顺延到 8104。启动时还会写 `%LOCALAPPDATA%\MindustryBridge\endpoints\mindustry-<pid>.json`，扩展会读这个文件并扫描 8095–8104。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|

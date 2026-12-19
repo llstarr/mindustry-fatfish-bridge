@@ -117,11 +117,11 @@ Triad 的矿位每次新开局会由默认矿生成滤镜重新分布，不要�
 | `worlds.mindustry.timeoutMs` | 5000 | HTTP 超时 |
 | `worlds.mindustry.maxChars` | 12000 | 单次回执上限 |
 
-端口：模组默认 8095，占用时 8096–8099；扩展自动发现端点文件并扫描 8095–8099。使用自定义端口时请填 `baseUrl`。
+端口：模组默认 8095，占用时 8096–8104；扩展自动发现端点文件并扫描 8095–8104。使用自定义端口时请填 `baseUrl`。
 
 ## 故障排查
 
-- **未连接**：Mindustry 是否完全重启并在 Mods 里启用了 Mindustry Bridge？访问 `<base>/health` 看 8095–8099；看 `%LOCALAPPDATA%\MindustryBridge\endpoints\`；让桌宠跑 `md_diag`。
+- **未连接**：Mindustry 是否完全重启并在 Mods 里启用了 Mindustry Bridge？访问 `<base>/health` 看 8095–8104；看 `%LOCALAPPDATA%\MindustryBridge\endpoints\`；让桌宠跑 `md_diag`。
 - **工具不存在**：Coopanion 是否重启？World 是否启用（`worlds.mindustry.enabled`）？
 - **动作失败**：先 `md_view` 看 `game.state`、`player`；`place`/`break` 先 `md_tiles` 看地块；游戏暂停或窗口失焦自动暂停时先 `resume`。
 - **改了文件没生效**：扩展/模组代码需要重启对应进程；配置项是热读的。
