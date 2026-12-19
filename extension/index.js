@@ -14,7 +14,7 @@ const SERVICE = 'mindustry-bridge'
 const PORT_FIRST = 8095
 const PORT_LAST = 8099
 const PUSH_TYPES = new Set(['wave', 'game_over', 'world_load', 'state', 'core_low', 'player_dead'])
-const ACT_KEYS = ['x', 'y', 'tx', 'ty', 'block', 'rotation', 'instant', 'on', 'target', 'map', 'mode', 'id']
+const ACT_KEYS = ['x', 'y', 'tx', 'ty', 'block', 'rotation', 'instant', 'on', 'target', 'map', 'mode', 'id', 'name']
 
 function endpointDir() {
   const base = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local')
@@ -22,6 +22,29 @@ function endpointDir() {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+async function httpBinary(base, path, options = {}) {
+  const timeoutMs = options.timeoutMs ?? 20000
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetch(base + path, {
+      method: 'GET',
+      headers: { accept: 'image/png' },
+      signal: controller.signal,
+    })
+    if (!response.ok) {
+      const text = await response.text()
+      return { ok: false, status: response.status, bytes: null, contentType: response.headers.get('content-type') ?? '', error: text }
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    return { ok: true, status: response.status, bytes, contentType: response.headers.get('content-type') ?? '', error: '' }
+  } catch (error) {
+    return { ok: false, status: 0, bytes: null, contentType: '', error: error?.message ?? String(error) }
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 async function httpJson(base, path, options = {}) {
   const timeoutMs = options.timeoutMs ?? 5000
@@ -227,6 +250,28 @@ function create(ctx) {
     return result.json
   }
 
+  async function fetchBinary(path) {
+    const base = await resolveBase()
+    if (!base) {
+      throw new Error('没有找到运行中的 Mindustry 桥接：确认游戏已启动，并在 Mods 里启用了 Mindustry Bridge')
+    }
+    const timeoutMs = Math.max(Number(cfg().timeoutMs) || 5000, 20000)
+    const result = await httpBinary(base, path, { timeoutMs })
+    if (result.status === 0) {
+      const aborted = /abort|timeout/i.test(String(result.error ?? ''))
+      if (!aborted) {
+        lastBase = ''
+        lastOkAt = 0
+      }
+      throw new Error(aborted ? `请求超时：${base}${path}` : `连不上 ${base}${path}：${result.error ?? 'unknown'}`)
+    }
+    if (!result.ok) {
+      throw new Error(`HTTP ${result.status}: ${result.error || 'map request failed'}`)
+    }
+    lastOkAt = Date.now()
+    return result
+  }
+
   async function fetchHealth(force = false) {
     const base = await resolveBase(force)
     if (!base) {
@@ -418,7 +463,7 @@ function create(ctx) {
   const tools = [
     {
       name: `${TOOL_PREFIX}view`,
-      description: '读当前 Mindustry 局面：波次、核心血量、资源、玩家单位、己方单位、敌人、附近建筑，以及所有未完成建造计划 buildPlans（含暂停和半成品）。默认截断单位/敌人/建筑列表；要完整列表传 full=true。',
+      description: '读当前 Mindustry 局面：波次、核心血量、资源、玩家单位、己方单位、敌人、附近建筑、未完成建造计划 buildPlans（含暂停和半成品）以及科技 research（可研究/已解锁）。默认截断单位/敌人/建筑列表；要完整列表传 full=true。',
       parameters: {
         type: 'object',
         properties: {
@@ -435,13 +480,13 @@ function create(ctx) {
     },
     {
       name: `${TOOL_PREFIX}act`,
-      description: '执行一个 Mindustry 动作：move（x,y 或 tx,ty）、stop、shoot（target 或 x,y；on=false 停火）、mine（tx,ty）、place（block,tx,ty,rotation,instant）、break（tx,ty,instant）、pause_build（可选 id 或 tx,ty；省略则暂停全部建造计划）、resume_build（id 或 tx,ty）、cancel_build（id 或 tx,ty；移除计划，若有半成品一并移除且不退料）、pause、resume、wave、new_game（map,mode）。返回动作结果和最新局面。',
+      description: '执行一个 Mindustry 动作：move（x,y 或 tx,ty）、stop、shoot（target 或 x,y；on=false 停火）、mine（tx,ty）、place（block,tx,ty,rotation,instant）、break（tx,ty,instant）、pause_build（可选 id 或 tx,ty；省略则暂停全部建造计划）、resume_build（id 或 tx,ty）、cancel_build（id 或 tx,ty；移除计划，若有半成品一并移除且不退料）、research（name 研究科技树节点）、pause、resume、wave、new_game（map,mode）。返回动作结果和最新局面。',
       parameters: {
         type: 'object',
         properties: {
           action: {
             type: 'string',
-            enum: ['move', 'stop', 'shoot', 'mine', 'place', 'break', 'pause_build', 'resume_build', 'cancel_build', 'pause', 'resume', 'wave', 'new_game'],
+            enum: ['move', 'stop', 'shoot', 'mine', 'place', 'break', 'pause_build', 'resume_build', 'cancel_build', 'research', 'pause', 'resume', 'wave', 'new_game'],
             description: '动作名',
           },
           x: { type: 'number', description: '世界坐标 x（move / shoot）' },
@@ -454,6 +499,7 @@ function create(ctx) {
           on: { type: 'boolean', description: 'shoot 是否开火；false 只停火' },
           target: { type: 'integer', description: 'shoot 的敌方单位 id' },
           id: { type: 'string', description: '建造计划的 id（state.buildPlans[].id，格式 build-<tx>-<ty>）；pause_build/resume_build 可用，优先于 tx/ty' },
+          name: { type: 'string', description: 'research 的方块/科技 id（state.research.researchable[].name 或 buildable id）' },
           map: { type: 'string', description: 'new_game 的地图名（先 md_maps）' },
           mode: { type: 'string', enum: ['survival', 'sandbox', 'attack'], description: 'new_game 的模式，默认 survival' },
         },
@@ -514,6 +560,41 @@ function create(ctx) {
         if (args.r !== undefined) params.set('r', String(args.r))
         const query = params.toString()
         return fit(await request(`/tiles${query ? `?${query}` : ''}`))
+      },
+    },
+    {
+      name: `${TOOL_PREFIX}map`,
+      description: '把当前地图渲染成 PNG 缩略图并作为图片返回。默认全图、4 像素/格；可传 r（以玩家/核心或 cx,cy 为中心的半径，地块坐标）、scale（1–8 像素/格）和 cx,cy。图内有坐标刻度与颜色图例：核心金、玩家白/青、敌人红、建筑按队伍色、矿石按矿物色、施工黄框。',
+      parameters: {
+        type: 'object',
+        properties: {
+          cx: { type: 'integer', description: '缩略图中心地块 x；省略用玩家/核心' },
+          cy: { type: 'integer', description: '缩略图中心地块 y；省略用玩家/核心' },
+          r: { type: 'integer', minimum: 1, maximum: 512, description: '半径（地块）；省略为整张地图' },
+          scale: { type: 'integer', minimum: 1, maximum: 8, description: '每格像素数，默认 4' },
+        },
+        additionalProperties: false,
+      },
+      tags: ['read', 'snapshot'],
+      barrierAfter: true,
+      handler: async (args) => {
+        const params = new URLSearchParams()
+        if (args.cx !== undefined) params.set('cx', String(args.cx))
+        if (args.cy !== undefined) params.set('cy', String(args.cy))
+        if (args.r !== undefined) params.set('r', String(args.r))
+        if (args.scale !== undefined) params.set('scale', String(args.scale))
+        const query = params.toString()
+        const result = await fetchBinary(`/map.png${query ? `?${query}` : ''}`)
+        const text = `Mindustry 地图 PNG（${result.bytes.length} 字节${query ? `，${query}` : '，全图默认 scale=4'}）。图中含坐标刻度与图例：金=核心，白/青=玩家单位，红=敌人，队伍色=建筑/单位，矿物色=矿石，黄框=施工中，灰=墙体。`
+        return {
+          text,
+          blobs: [{
+            bytes: result.bytes,
+            mime: 'image/png',
+            name: `mindustry-map-${Date.now()}.png`,
+            fallbackText: text,
+          }],
+        }
       },
     },
     {

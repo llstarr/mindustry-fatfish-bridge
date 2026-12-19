@@ -126,7 +126,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 
 ## 工具清单与参数
 
-扩展注册的名字前缀是 `md_`。所有工具回执都是 JSON 字符串；超长时会自动压缩并带 `truncated`/`note`。
+扩展注册的名字前缀是 `md_`。除 `md_map` 返回 PNG 图片外，工具回执都是 JSON 字符串；超长时会自动压缩并带 `truncated`/`note`。
 
 | 工具 | 参数 | 作用 |
 |---|---|---|
@@ -134,6 +134,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 | `md_act` | `action` + 动作参数 | 执行一个动作，返回动作结果和最新局面 |
 | `md_wait` | `seconds?: 1–20`（默认 8）、`until?: string`（默认 `any`） | 等下一个游戏事件；`until` 可用 `wave` / `game_over` / `world_load` / `core_low` / `player_dead` / `state` / `move_arrived` / `target_lost` |
 | `md_tiles` | `cx?`、`cy?`、`r?: 1–16` | 读地图局部地块（方块、地面、矿物/覆盖、队伍、建筑血量）；省略中心则用玩家所在格 |
+| `md_map` | `cx?`、`cy?`、`r?`、`scale?: 1–8` | 返回整张地图/局部 PNG 缩略图；有坐标刻度、图例，核心/玩家/敌人/建筑/矿石/施工中上色 |
 | `md_maps` | 无 | 列出可用地图及可用模式 |
 | `md_diag` | 无 | 连接诊断：扫描到的桥接端口、`/health`、当前配置 |
 
@@ -152,6 +153,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 | `pause_build` | 可选 `id` 或 `tx`,`ty` | 暂停指定建造计划；省略 id/tx/ty 则暂停全部建造计划。计划移出 `unit.plans` 并暂存，半成品保留 |
 | `resume_build` | `id` 或 `tx`,`ty` | 恢复指定半成品，重新加入 `unit.plans` 最前；单位必须在建造范围内 |
 | `cancel_build` | `id` 或 `tx`,`ty` | 取消指定计划；若该格有 ConstructBuild 半成品也移除（已投入材料不退回） |
+| `research` | `name`（方块/科技 id） | 战役中研究科技树节点；按真实 TechTree 材料和前置条件，一次备齐剩余材料，不足不扣料并返回 missing |
 | `pause` | 无 | 暂停当前游戏（当前规则 `pauseDisabled` 或多人联机时会拒绝）；不控制建造队列 |
 | `resume` | 无 | 继续当前游戏 |
 | `wave` | 无 | 手动触发下一波 |
@@ -169,6 +171,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 - `cancel_build` 按 `id` 或 `tx,ty` 移除活动/暂停计划；若该格有 ConstructBuild 半成品，会直接移除（已投入材料不退回）。只想保留半成品去干别的，用 `pause_build`。
 - `/state` 的 `buildPlans` 列出所有未完成计划：`id`、`block`、`tx`/`ty`、`rotation`、`state`（`queued`/`building`/`paused`/`orphaned`）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`，有半成品时带 `health`/`maxHealth`。`missing` 是 `[{item,need,have}]`，按当前进度估算剩余核心材料缺口；`waiting:true` 表示有缺料（或无核心）。
 - 桥接/游戏重启后暂存表可能丢失；桥接会把玩家队伍中无对应计划的 `ConstructBuild` 列为 `orphaned`/`resumable:true`，仍可用 `resume_build` 从半成品恢复。
+
+### 科技研究（`research` / `state.research`）
+
+- 只有战役模式需要/允许研究；Triad、沙盒等非战役图 `state.research.allUnlocked:true`，无需研究。
+- `research` 目标用 `name`（科技树节点 content 的 id，如 `conveyor`、`silicon-smelter`）或 `block` 别名。前置科技必须已解锁、科技树目标（Research/区块目标）必须完成。
+- 计算节点 `requirements` 与 `finishedRequirements` 的剩余量；只有核心一次性备足剩余材料才会扣料并解锁，否则不扣料，回执 `missing` 列出缺项。成功后设置完成需求、`content.unlock()`、同步父节点、`node.save()` 并触发 `ResearchEvent`。
+- `/state` 的 `research` 在战役中列出 `researchable`（`name`、`type`、`cost`、`missing`、`ready`）、`unlocked` 以及计数；非战役时 `researchable:[]`、`allUnlocked:true`。列表最多 64 条，完整计数在 `researchableCount`/`unlockedCount`。
 
 ## 事件
 

@@ -70,6 +70,7 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 | POST | `/act` | 执行一个动作 |
 | GET | `/maps` | 地图列表及可用模式 |
 | GET | `/tiles?cx=&cy=&r=` | 局部地块，`r` 最大 16 |
+| GET | `/map.png?cx=&cy=&r=&scale=` | 整张地图/局部 PNG 缩略图；`r` 半径（地块），`scale` 1–8 像素/格，默认全图 4px/格；带坐标刻度和图例 |
 
 `/act` 请求体是 JSON，例如：
 
@@ -82,7 +83,7 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 {"action":"new_game","map":"Ground Zero","mode":"survival"}
 ```
 
-动作：`move`、`stop`、`shoot`、`mine`、`place`、`break`、`pause_build`、`resume_build`、`cancel_build`、`pause`、`resume`、`wave`、`new_game`。`/act` 始终返回 JSON；失败时 `ok:false` 且带 `error`，并附带执行后的 `state`。
+动作：`move`、`stop`、`shoot`、`mine`、`place`、`break`、`pause_build`、`resume_build`、`cancel_build`、`research`、`pause`、`resume`、`wave`、`new_game`。`/act` 始终返回 JSON；失败时 `ok:false` 且带 `error`，并附带执行后的 `state`。
 
 `pause_build` 不带 `id`/`tx,ty` 时暂停全部建造计划；带目标时只暂停指定计划。它把 `BuildPlan` 从 `unit.plans` 移出并暂存，世界里的 ConstructBuild 半成品和进度保留。`resume_build` 按 `id`（`build-<tx>-<ty>`）或 `tx,ty` 重新加入队列最前；单位必须在 `buildRange` 内。`cancel_build` 按 `id` 或 `tx,ty` 移除计划；若该格有 ConstructBuild 半成品会直接移除（已投入材料不退回）。`stop` 只停移动/开火/采矿，不清空建造计划；`move`/`shoot`/`mine` 也不会清空已排队计划。材料不足时 BuilderComp 保留计划并等待；state 的 `waiting` 和 `missing` 会标出。
 
@@ -91,6 +92,8 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 `place` 只接受玩家建造栏中的合法方块：`placeablePlayer`、可见、有分类、适用于当前环境；内部/占位方块（如 `build1`、`build2`、`air`）会被拒绝。战役模式要求 `block.unlockedNowHost()`（科技树已研究），沙盒/自定义游戏按游戏建造菜单的解锁规则处理。
 
 `shoot` 会逐帧设置 `unit.aim()`、`unit.controlWeapons(true, shooting)`，并在单位 `faceTarget` 时调用 `unit.lookAt()` 转向目标。`alpha`/`gamma` 这类核心单位的武器朝正前方发射，如果只调用 `aim` 而不让单位转身，即使 `unit.shooting=true` 也不会开火。目标仍需在武器的实际射程内；超出射程时单位会继续瞄准/转向，但不会造成伤害。无武器单位调用 `shoot` 会直接返回错误（不会误报 `ok`）。
+
+`research` 只在战役有效：按 `state.rules.planet.techTree` 找 content id，检查父节点和 `objectives`，按 `requirements`/`finishedRequirements` 计算剩余材料；只有核心一次备齐才扣料并 `unlock()`/`save()`，否则不扣料并返回 `missing`。非战役返回“不需要研究”。`/map.png` 由 `MapRenderer` 在游戏主线程渲染 PNG，含坐标刻度、图例和地形/矿石/建筑/单位颜色。
 
 ### `/state` 快照
 
@@ -102,6 +105,7 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 - `core` / `resources`：主核心血量与库存（`copper`、`lead` 等）
 - `cores`、`units`、`enemies`、`buildings`：最多 64 条列表（`cores` 16 条）；建筑只列玩家/核心 900 世界单位内的非核心建筑。计划/施工中的 `ConstructBuild` 会在 `buildings` 里显示目标方块的 `block` 名称，并带 `planned: true`、`constructing`/`deconstructing`、`progress`，不把内部 `build1` 当成真建筑；`/tiles` 同样带这些字段
 - `buildPlans`：所有未完成建造计划（最多 64 条）和 `buildPlanCount`。字段：`id`、`block`、`tx`/`ty`、`rotation`、`state`（`queued`/`building`/`paused`/`orphaned`）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`；有半成品时带 `health`/`maxHealth`。`missing` 是 `[{item,need,have}]`，按当前进度估算还缺的核心材料；`waiting:true` 表示有缺料（或无核心）。`orphaned` 是桥接/游戏重启后仍存在、但没有活动 `BuildPlan` 的半成品，可用 `resume_build` 恢复，或用 `cancel_build` 移除
+- `research`：`campaign`、`planet`、`allUnlocked`；战役中给 `researchable`（`name`、`type`、`cost`、`missing`、`ready`）、`unlocked`、对应计数；各列表最多 64 条
 - `unitCount`、`enemyCount`、`buildingCount`、`coreCount`、`nearbyRadius`
 
 事件类型：`wave`、`game_over`、`world_load`、`state`（只记录进出主菜单）、`core_low`、`player_dead`、`move_arrived`、`target_lost`、`mine_done`。
@@ -113,6 +117,7 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 - 移动/开火/采矿需要逐帧驱动：模组向 `Vars.control.input.inputLocks` 加一个锁，防止 `DesktopInput` 每帧用键鼠输入覆盖；`stop` 或到达/目标丢失时释放。锁只屏蔽玩家单位的移动输入，不是全局键鼠锁定。
 - `DesktopInput` 的镜头跟随逻辑和玩家移动在同一段 `!locked` 分支里，因此输入锁会顺带停止镜头跟随；`onUpdate` 在 `botControl` 时用相同的 `smoothcamera` 速度把 `Core.camera.position` lerp 到玩家单位，保证 AI 移动/开火/采矿时镜头跟着走。
 - 事件队列用锁保护；`/events` 不需要主线程。切窗口触发的背景暂停/继续不会推送事件，避免刷屏。
+- `/map.png` 的渲染也通过 `Core.app.post` 在主线程执行（读取 `Vars.world` 并写 PNG），并把 AWT 渲染/PNG 编码放在同一次主线程任务里。
 - 开局瞬间玩家尚未落地时不会误报 `player_dead`；只有玩家实际活过再死亡才推。
 
 ## 安全/范围

@@ -2,6 +2,10 @@
 
 ## 0.1.3 — 2026-12-19
 
+- Added `md_map` tool: fetches `/map.png` as an image blob, with optional crop center/radius
+  and scale; coordinates and legend are rendered in the image.
+- Added `research` action for campaign TechTree research (`name`/`block`); `/state.research`
+  lists researchable and unlocked nodes, costs and missing materials.
 - `ENV_PROMPT.md` now includes a compact Mindustry 160.8 opening guide (Triad starting
   resources/wave timing, early recipes and costs, turret ammo, tech-tree research limits,
   and a defend-core/mine/turret/expand sequence). It is still injected as the World

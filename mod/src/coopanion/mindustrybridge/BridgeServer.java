@@ -1,6 +1,7 @@
 package coopanion.mindustrybridge;
 
 import arc.Core;
+import arc.Events;
 import arc.func.Boolp;
 import arc.math.Mathf;
 import arc.math.geom.Vec2;
@@ -13,8 +14,11 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import mindustry.Vars;
 import mindustry.ai.ControlPathfinder;
+import mindustry.content.TechTree;
+import mindustry.content.TechTree.TechNode;
 import mindustry.core.GameState;
 import mindustry.entities.units.BuildPlan;
+import mindustry.game.EventType.ResearchEvent;
 import mindustry.game.Gamemode;
 import mindustry.game.Rules;
 import mindustry.game.Team;
@@ -27,6 +31,7 @@ import mindustry.gen.Unit;
 import mindustry.maps.Map;
 import mindustry.type.Item;
 import mindustry.type.ItemStack;
+import mindustry.type.Planet;
 import mindustry.type.UnitType;
 import mindustry.world.Block;
 import mindustry.world.Build;
@@ -76,6 +81,7 @@ public class BridgeServer{
     private static final int PORT_TRIES = 5;
     private static final long STATE_TIMEOUT_MS = 5000L;
     private static final long ACTION_TIMEOUT_MS = 8000L;
+    private static final long MAP_TIMEOUT_MS = 20000L;
     private static final int MAX_BODY = 1024 * 1024;
     private static final int MAX_EVENTS = 400;
     private static final int MAX_LIST = 64;
@@ -168,6 +174,28 @@ public class BridgeServer{
             String query = queryOf(exchange);
             respond(exchange, () -> onMain(() -> tilesJson(query), STATE_TIMEOUT_MS));
         });
+        server.createContext("/map.png", this::handleMapPng);
+    }
+
+    private void handleMapPng(HttpExchange exchange){
+        try{
+            String query = queryOf(exchange);
+            byte[] png = onMain(() -> MapRenderer.render(query), MAP_TIMEOUT_MS);
+            exchange.getResponseHeaders().set("Content-Type", "image/png");
+            exchange.getResponseHeaders().set("Cache-Control", "no-store");
+            exchange.sendResponseHeaders(200, png.length);
+            try(OutputStream out = exchange.getResponseBody()){
+                out.write(png);
+            }
+        }catch(Throwable t){
+            Log.err("[mindustry-bridge] /map.png failed", t);
+            try{
+                writeJson(exchange, 500, errorJson("map render failed: " + message(t)));
+            }catch(Throwable ignored){
+            }
+        }finally{
+            exchange.close();
+        }
     }
 
     public void stop(){
@@ -663,6 +691,7 @@ public class BridgeServer{
         put(root, "nearbyRadius", num(NEARBY_RADIUS));
 
         putBuildPlans(root, team, data);
+        putResearch(root, team);
 
         return root;
     }
@@ -718,6 +747,136 @@ public class BridgeServer{
 
         put(root, "buildPlans", plans);
         put(root, "buildPlanCount", num((long)total));
+    }
+
+    private void putResearch(JsonValue root, Team team){
+        JsonValue out = obj();
+        boolean campaign = Vars.state != null && Vars.state.isCampaign();
+        TechNode tree = currentTechTree();
+        put(out, "campaign", bool(campaign));
+        put(out, "allUnlocked", bool(!campaign));
+        if(tree == null){
+            put(out, "planet", str(Vars.state != null && Vars.state.rules != null && Vars.state.rules.planet != null ? Vars.state.rules.planet.name : "?"));
+            put(out, "researchable", arr());
+            put(out, "researchableCount", num(0L));
+            put(out, "unlocked", arr());
+            put(out, "unlockedCount", num(0L));
+            put(out, "note", str("当前没有可用科技树"));
+            put(root, "research", out);
+            return;
+        }
+
+        put(out, "planet", str(Vars.state != null && Vars.state.rules != null && Vars.state.rules.planet != null ? Vars.state.rules.planet.name : "?"));
+        Seq<TechNode> nodes = new Seq<>();
+        collectTechNodes(tree, nodes);
+        CoreBuild core = team != null ? team.core() : null;
+        JsonValue researchable = arr();
+        JsonValue unlocked = arr();
+        int researchableCount = 0;
+        int unlockedCount = 0;
+        int researchableListed = 0;
+        int unlockedListed = 0;
+        for(TechNode node : nodes){
+            if(node == null || node.content == null) continue;
+            boolean isUnlocked = campaign ? node.content.unlockedHost() : true;
+            if(isUnlocked){
+                unlockedCount++;
+                if(unlockedListed < MAX_LIST){
+                    unlocked.addChild(str(node.content.name));
+                    unlockedListed++;
+                }
+            }else if(canResearchNow(node)){
+                researchableCount++;
+                if(researchableListed < MAX_LIST){
+                    researchable.addChild(researchEntry(node, core));
+                    researchableListed++;
+                }
+            }
+        }
+        put(out, "researchable", researchable);
+        put(out, "researchableCount", num((long)researchableCount));
+        put(out, "unlocked", unlocked);
+        put(out, "unlockedCount", num((long)unlockedCount));
+        put(root, "research", out);
+    }
+
+    private JsonValue researchEntry(TechNode node, CoreBuild core){
+        JsonValue out = obj();
+        put(out, "name", str(node.content.name));
+        put(out, "type", str(node.content.getContentType().name()));
+        JsonValue cost = arr();
+        JsonValue missing = arr();
+        boolean ready = true;
+        int total = node.requirements != null ? node.requirements.length : 0;
+        for(int i = 0; i < total; i++){
+            ItemStack req = node.requirements[i];
+            ItemStack done = node.finishedRequirements != null && i < node.finishedRequirements.length ? node.finishedRequirements[i] : null;
+            int remaining = Math.max(0, req.amount - (done != null ? done.amount : 0));
+            int have = core != null && core.items != null ? core.items.get(req.item) : 0;
+            JsonValue c = obj();
+            put(c, "item", str(req.item.name));
+            put(c, "need", num((long)remaining));
+            put(c, "finished", num((long)(done != null ? done.amount : 0)));
+            cost.addChild(c);
+            if(remaining > have){
+                JsonValue m = obj();
+                put(m, "item", str(req.item.name));
+                put(m, "need", num((long)remaining));
+                put(m, "have", num((long)have));
+                missing.addChild(m);
+                ready = false;
+            }
+        }
+        put(out, "cost", cost);
+        put(out, "missing", missing);
+        put(out, "ready", bool(ready));
+        return out;
+    }
+
+    private TechNode currentTechTree(){
+        if(Vars.state == null || Vars.state.rules == null) return null;
+        Planet planet = Vars.state.rules.planet;
+        if(planet == null) return null;
+        if(planet.techTree != null) return planet.techTree;
+        for(TechNode root : TechTree.roots){
+            if(root.planet == planet) return root;
+        }
+        return null;
+    }
+
+    private void collectTechNodes(TechNode node, Seq<TechNode> out){
+        if(node == null) return;
+        out.add(node);
+        if(node.children != null){
+            for(TechNode child : node.children) collectTechNodes(child, out);
+        }
+    }
+
+    private TechNode findTechNode(TechNode node, String name){
+        if(node == null || name == null) return null;
+        if(node.content != null && node.content.name.equalsIgnoreCase(name)) return node;
+        if(node.children != null){
+            for(TechNode child : node.children){
+                TechNode found = findTechNode(child, name);
+                if(found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private boolean canResearchNow(TechNode node){
+        if(node == null) return false;
+        TechNode parent = node.parent;
+        while(parent != null){
+            if(parent.content == null || !parent.content.unlockedHost()) return false;
+            parent = parent.parent;
+        }
+        if(node.objectives != null){
+            for(var objective : node.objectives){
+                if(objective != null && !objective.complete()) return false;
+            }
+        }
+        return true;
     }
 
     private JsonValue buildPlanJson(BuildPlan plan, Unit unit, Team team, String stateName, boolean paused, boolean inQueue){
@@ -1251,6 +1410,7 @@ public class BridgeServer{
                 case "pause_build" -> ok = actPauseBuild(args, result);
                 case "resume_build" -> ok = actResumeBuild(args, result);
                 case "cancel_build" -> ok = actCancelBuild(args, result);
+                case "research" -> ok = actResearch(args, result);
                 case "pause" -> ok = setPaused(true, result);
                 case "resume" -> ok = setPaused(false, result);
                 case "wave" -> ok = actWave(result);
@@ -1471,6 +1631,90 @@ public class BridgeServer{
             + (removedHalf ? "；半成品已移除（已投入材料不退回）" : "")
             + (cb != null && block != null && cb.current != block ? "；该格半成品与计划不一致，未动半成品" : "")
             + "。"));
+        return true;
+    }
+
+    private boolean actResearch(JsonValue args, JsonValue result){
+        if(Vars.state == null || !Vars.state.isCampaign()){
+            fail(result, "当前不是战役，科技不需要研究；非战役地图按建造栏解锁");
+            return false;
+        }
+        if(Vars.net != null && Vars.net.active()){
+            fail(result, "多人联机时研究由主机/服务器管理，桥接不代为研究");
+            return false;
+        }
+        String name = args.getString("name", args.getString("block", args.getString("tech", ""))).trim();
+        if(name.isEmpty()){
+            fail(result, "research 需要 name（方块/科技 id）");
+            return false;
+        }
+        TechNode tree = currentTechTree();
+        if(tree == null){
+            fail(result, "当前没有可用科技树");
+            return false;
+        }
+        TechNode node = findTechNode(tree, name);
+        if(node == null || node.content == null){
+            fail(result, "当前科技树找不到: " + name);
+            return false;
+        }
+        Team team = Vars.player.team();
+        if(node.content.unlockedHost()){
+            put(result, "name", str(node.content.name));
+            put(result, "message", str("科技已经解锁: " + node.content.name));
+            return true;
+        }
+        if(!canResearchNow(node)){
+            fail(result, "前置科技或科技树目标尚未完成，暂时不能研究 " + node.content.name);
+            return false;
+        }
+
+        CoreBuild core = team.core();
+        int total = node.requirements != null ? node.requirements.length : 0;
+        boolean hasAll = true;
+        JsonValue missing = arr();
+        for(int i = 0; i < total; i++){
+            ItemStack req = node.requirements[i];
+            ItemStack done = node.finishedRequirements != null && i < node.finishedRequirements.length ? node.finishedRequirements[i] : null;
+            int remaining = Math.max(0, req.amount - (done != null ? done.amount : 0));
+            int have = core != null && core.items != null ? core.items.get(req.item) : 0;
+            if(remaining > have){
+                JsonValue m = obj();
+                put(m, "item", str(req.item.name));
+                put(m, "need", num((long)remaining));
+                put(m, "have", num((long)have));
+                missing.addChild(m);
+                hasAll = false;
+            }
+        }
+        if(!hasAll){
+            fail(result, "研究材料不足（未消耗材料）；请先补充 missing 中的物品");
+            put(result, "missing", missing);
+            return false;
+        }
+        if(core != null && core.items != null){
+            for(int i = 0; i < total; i++){
+                ItemStack req = node.requirements[i];
+                ItemStack done = node.finishedRequirements != null && i < node.finishedRequirements.length ? node.finishedRequirements[i] : null;
+                int remaining = Math.max(0, req.amount - (done != null ? done.amount : 0));
+                if(remaining > 0){
+                    core.items.remove(req.item, remaining);
+                    if(done != null) done.amount = req.amount;
+                }
+            }
+        }
+
+        node.content.unlock();
+        TechNode parent = node.parent;
+        while(parent != null){
+            if(parent.content != null) parent.content.unlock();
+            parent = parent.parent;
+        }
+        node.save();
+        Events.fire(new ResearchEvent(node.content));
+        put(result, "name", str(node.content.name));
+        put(result, "unlocked", bool(true));
+        put(result, "message", str("已研究并解锁 " + node.content.name + "（消耗核心材料）"));
         return true;
     }
 

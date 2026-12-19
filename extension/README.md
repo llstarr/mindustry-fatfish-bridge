@@ -58,6 +58,7 @@ Windows 的 Program Files 目录可能需要管理员权限；没有权限时可
 | `md_act` | `action` + 参数 | 执行一个动作，返回动作结果与最新局面 |
 | `md_wait` | `seconds?: 1–20`、`until?: string` | 等一个游戏事件；`until` 可为 `wave`/`game_over`/`world_load`/`core_low`/`player_dead`/`state`/`move_arrived`/`target_lost`/`any` |
 | `md_tiles` | `cx?`、`cy?`、`r?: 1–16` | 读局部地块 |
+| `md_map` | `cx?`、`cy?`、`r?`、`scale?: 1–8` | 返回当前地图的 PNG 缩略图；有坐标刻度和图例；默认全图 4px/格 |
 | `md_maps` | 无 | 列出地图与模式 |
 | `md_diag` | 无 | 连接诊断（端口、`/health`、配置） |
 
@@ -74,6 +75,7 @@ Windows 的 Program Files 目录可能需要管理员权限；没有权限时可
 | `pause_build` | 可选 `id` 或 `tx`,`ty` | 暂停指定计划；省略 id/tx/ty 则暂停全部计划（移出 `unit.plans`，半成品保留） |
 | `resume_build` | `id` 或 `tx`,`ty` | 恢复指定半成品；需要单位在建造范围内；恢复的计划放到队列最前 |
 | `cancel_build` | `id` 或 `tx`,`ty` | 取消指定计划；若该格有半成品也移除（已投入材料不退回） |
+| `research` | `name`（方块/科技 id） | 战役中研究科技树节点；一次备齐剩余材料，不足不扣料并返回 `missing` |
 | `pause` / `resume` | 无 | 暂停/继续游戏时间；不控制建造队列；多人联机时拒绝 |
 | `wave` | 无 | 手动触发下一波 |
 | `new_game` | `map`；`mode?: survival / sandbox / attack` | 开新局；**覆盖当前局** |
@@ -81,6 +83,8 @@ Windows 的 Program Files 目录可能需要管理员权限；没有权限时可
 `x`/`y` 是世界坐标，`tx`/`ty` 是地块坐标（1 格 = 8 世界单位）。完整说明与参数示例见[根目录 README](https://github.com/llstarr/mindustry-fatfish-bridge/blob/main/README.md)。
 
 `md_view` 的 `state.buildPlans` 会列出未完成计划：`id`、`block`、`tx/ty`、`state`（queued/building/paused/orphaned）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`，有半成品时带 `health/maxHealth`。`missing` 是 `[{item,need,have}]`，列出按当前进度估算还缺的核心材料；`waiting:true` 表示缺料（或无核心），计划会保留等待。暂停/失效的计划可用 `resume_build` 恢复，`id` 格式是 `build-<tx>-<ty>`；挂着的计划可用 `cancel_build` 清理。
+
+`state.research` 在战役中列出 `researchable`（名称、类型、剩余 cost、缺料 missing、是否 ready）和 `unlocked`，以及 `researchableCount`/`unlockedCount`；非战役时 `allUnlocked:true`、`researchable:[]`。`md_act research name=<id>` 使用 160.8 的 `TechTree` 节点要求、核心材料、前置节点/目标和 `unlock()`/`save()` 逻辑；这是一次性完整研究，不足时不会消耗材料。
 
 ## 事件
 

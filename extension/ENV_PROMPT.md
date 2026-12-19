@@ -6,7 +6,7 @@
 
 1. `md_view`：看当前局面（波次、核心血量、资源、玩家单位、己方单位、敌人、附近建筑）。
 2. `md_act`：执行一个动作。动作名和参数见下。
-3. 需要看地图细节时 `md_tiles`；需要开新局时先 `md_maps`。
+3. 需要看地图细节时 `md_tiles`，需要看整张地图/找矿区时用 `md_map`；需要开新局时先 `md_maps`。
 4. `md_wait`：等下一个游戏事件（波次、核心告急、游戏结束等），最多等 20 秒；不要用空转代替观察。
 5. `md_diag`：连接不上时诊断端口和 Mod。
 
@@ -21,13 +21,14 @@
 - `pause_build`：暂停建造。传 `id`（`state.buildPlans[].id`，格式 `build-<tx>-<ty>`）或 `tx`,`ty` 暂停指定计划；**省略 id/tx/ty 则暂停全部建造计划**。计划会从 `unit.plans` 移出并暂存，半成品和进度留在世界里。
 - `resume_build`：恢复建造指定计划，传 `id` 或 `tx`,`ty`。单位必须在建造范围内；不能用 `pause`/`resume` 恢复建造，它们是暂停/继续游戏时间。
 - `cancel_build`：取消指定计划，传 `id` 或 `tx`,`ty`。会从 `unit.plans`/暂停记录中移除；如果该格已有 ConstructBuild 半成品，也会移除它（已投入材料不退回）。只杀掉挂着的计划、不用清除半成品时也可用它；想保留半成品去干别的用 `pause_build`。
+- `research`：研究一个科技树节点，传 `name`（方块/科技 id，如 `conveyor`、`silicon-smelter`）。只在战役有效；需要核心材料和前置节点/区块目标，当前每次要求一次备齐剩余材料，材料不足不扣料并在回执列出 `missing`；成功后解锁并触发研究事件。`state.research` 列出 `researchable` 与 `unlocked`。
 - `pause` / `resume`：暂停/继续当前游戏（多人联机时不要用）；不会暂停/恢复建造队列，用 `pause_build`/`resume_build`。
 - `wave`：手动触发下一波。
 - `new_game`：开新局，传 `map`（先 `md_maps` 看可用地图）和可选 `mode`（`survival` 默认、`sandbox`、`attack`）。
 
 ## 玩法指南（Mindustry 160.8，以 Triad 生存为例）
 
-先读局面再动手：`md_view` 看 `game.state`、`core.health`、`resources`、`player.unit`、`enemies`、`state.buildPlans`；`md_tiles` 找矿、沙地和空地。
+先读局面再动手：`md_view` 看 `game.state`、`core.health`、`resources`、`player.unit`、`enemies`、`state.buildPlans`、`state.research`；`md_tiles` 找矿、沙地和空地；`md_map` 看全图缩略图。
 
 ### Triad 实测开局
 
@@ -42,7 +43,7 @@
 - 早期建筑成本：传送带 铜 1；路由器/交叉器 铜 3；铜墙 铜 6；大铜墙 铜 24（2×2）；机械钻 铜 12；气动钻 铜 18 + 石墨 10；石墨压机 铜 75 + 铅 30；硅冶炼厂 铜 30 + 铅 25；燃烧发电机 铜 25 + 铅 15；电力节点 铜 2 + 铅 6；`duo` 铜 35；`scatter` 铜 85 + 铅 45；`salvo` 铜 100 + 石墨 80 + 钛 50；`mender` 铅 30 + 铜 25（需电）。
 - 炮台必须供弹：`duo` 弹药为铜/石墨/硅，`scatter` 为废料/铅/`metaglass`，`salvo` 为铜/石墨/`pyratite`；用传送带把弹药送进炮台，不要只造炮台不管弹药。
 - 硅必须先有电：燃烧发电机（烧煤/可燃物）→ 电力节点 → 硅冶炼厂；煤用传送带送进发电机。
-- 科技：Triad、沙盒等非战役图按建造栏解锁；**战役**要在科技树逐节点研究（需要核心物品、前置节点，有些还要区块目标，研究会消耗资源），已解锁后才能 `place`。当前桥接没有 `research` 动作，战役中只能使用已解锁方块；需要新科技时请主人操作，或玩 Triad/沙盒。
+- 科技：Triad、沙盒等非战役图按建造栏解锁；**战役**用 `md_act research name=<id>` 按科技树研究（需要核心材料和前置节点/区块目标，有些还要先研究依赖项），成功后解锁。材料要一次备齐剩余需求；不足时回执 `missing` 会列出缺项，`state.research` 会列当前可研究和已解锁节点。已解锁后才能 `place`。非战役的 `research` 会返回“不需要研究”。
 
 ### 开局顺序（先保核心）
 
@@ -55,7 +56,7 @@
 
 ### `md_*` 在流程里怎么用
 
-- `md_view` 先读；`md_tiles` 找矿/沙地/空地；`md_act move` 先靠近再 `place`；`md_act mine` 应急采矿；`md_act shoot` 用 `enemies[].id`，目标要在武器射程内；`md_act break` 拆除；`md_act pause_build` / `resume_build` / `cancel_build` 管理建造计划。
+- `md_view` 先读；`md_tiles` 找矿/沙地/空地；`md_map` 看全图/局部缩略图；`md_act move` 先靠近再 `place`；`md_act mine` 应急采矿；`md_act shoot` 用 `enemies[].id`，目标要在武器射程内；`md_act break` 拆除；`md_act pause_build` / `resume_build` / `cancel_build` 管理建造计划；战役用 `md_act research name=<id>` 解锁科技。
 - `md_act pause` / `resume` 是暂停/继续游戏时间，不是建造暂停；`md_act wave` 只在准备好时提前触发；`md_act new_game` 只有主人明确要求才用。
 - `md_wait` 等事件，`md_diag` 诊断。桥接只控制玩家单位，没有批量指挥，也没有单独的单位修理/搬运动作。
 
@@ -65,6 +66,7 @@
 - 移动是异步的：`move` 返回后单位还在走；到达时会收到 `move_arrived` 事件，也可以再用 `md_view` 看位置。不会寻路时先停下来换条路。
 - 放方块前先用 `md_view` / `md_tiles` 看资源和地形；`place` 会被游戏规则拒绝（已有建筑、地形、核心范围、单位阻挡等），回执会写原因。非 instant 的 `place` 会把方块加入玩家单位的建造队列，目标必须在该单位的建造范围内；超出范围会失败，先用 `move` 靠近再重试。
 - `md_view` 的 `state.buildPlans` 列出所有未完成计划：`id`、`block`、`tx/ty`、`rotation`、`state`（queued/building/paused/orphaned）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`，有半成品时带 `health/maxHealth`。`missing` 是 `[{item,need,have}]`，表示按当前进度估算还缺哪些核心材料；`waiting:true` 表示有缺料（或无核心）；计划会保留等待，不要以为它坏了。`state` 为 paused/orphaned 且 `resumable:true` 的计划可用 `resume_build` 恢复。卡住的计划可用 `cancel_build` 清理。
+- `md_map` 返回 PNG 图片（默认全图 4 像素/格），图内有坐标刻度、图例；矿区/建筑/核心/玩家/敌人可辨认。需要局部时传 `r`（半径）和 `cx,cy`，或 `scale` 1–8。`md_tiles` 仍适合读精确地块数据。
 - `pause_build` 暂停后单位可以去 `move`/`shoot`/`mine`；`stop` 只停移动/开火/采矿，不会清掉或暂停 `unit.plans` 里的建造计划（要暂停建造用 `pause_build`）。
 - `new_game` 会覆盖当前局；除非主人明确让你开新局，否则不要调用，尤其不要在主人正在玩的时候调用。
 - 只操作本地单机/主机游戏；不要在多人服务器里用这些动作干扰别人。

@@ -5,6 +5,23 @@
 Build-plan pause/resume and waiting-state release. This also rolls in the pending place,
 validation, plan-display, and shoot fixes from the previous local commit.
 
+### Added (map thumbnail and research)
+
+- Bridge `GET /map.png` renders the loaded map as a PNG: terrain/walls/buildings/ores are
+  colored per tile, cores/player unit/enemy units are enlarged and color-coded; the image
+  has tile coordinate ticks, a title, and a legend. Optional `r`/`cx`/`cy` crop and
+  `scale` 1–8 px/tile (default full map at 4 px/tile; maximum map pixel dimension 1600).
+- Extension tool `md_map(cx?,cy?,r?,scale?)` returns that PNG as an image blob for the model,
+  with a text/fallback description.
+- Bridge `research` action researches a TechTree node by id in campaign
+  (`name` or `block`): checks parent nodes/objectives, compares `requirements` with
+  `finishedRequirements` and the primary core, spends the remaining cost atomically, unlocks
+  the content, unlocks parent nodes, saves node progress, and fires `ResearchEvent`.
+  Insufficient materials do not spend anything and return `missing`.
+- `/state.research` lists the current planet tech tree's `unlocked` and `researchable`
+  nodes (names, type, remaining cost, missing, ready) plus counts; non-campaign maps report
+  `allUnlocked:true`.
+
 ### Added (gameplay guide)
 
 - Extension `ENV_PROMPT.md` (injected by World `envPrompt`) now includes a compact
