@@ -88,6 +88,8 @@ Windows 的 Program Files 目录可能需要管理员权限；没有权限时可
 
 `state.oreSummary` 给出扫描全图后每种矿（floor/overlay 的 itemDrop）**最近一片**的摘要：`centerX/centerY/centerSource`，以及 `items[]` 的 `item`、`nearestX/nearestY`、`distance`、`x1/y1/x2/y2`（包围盒）、`tiles`、`patchCount`。它只跳过已有建筑的格子；`md_map` 的矿色：铜橙、铅紫、煤浅灰、砂浅黄、钛青、废料黄绿、钍粉，图例已分列。
 
+Triad 的矿位每次新开局会由默认矿生成滤镜重新分布，不要硬编码旧坐标；以当前 `state.oreSummary` 为准。`md_tiles` 的 `ore` 字段（以及 `floor`/`overlay`）可复核，矿格的 `block` 通常仍是 `air`。
+
 ## 事件
 
 扩展把模组事件转成：

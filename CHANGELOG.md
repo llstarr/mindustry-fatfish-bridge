@@ -30,6 +30,9 @@ validation, plan-display, and shoot fixes from the previous local commit.
   (`ty` increases north/up). Also documented that cores accept items but do not push them
   into conveyors; use an unloader or a drill/factory feed. Triad's ore layout is regenerated
   by default ore filters on load, so use live `state.oreSummary`, not hardcoded coordinates.
+- Confirmed Triad ore positions vary between `new_game` loads; `md_tiles` now reports an
+  explicit `ore` field plus `rotation`, and the old fixed-coordinate ore scan was identified
+  as load-specific (not a scan error).
 
 ### Added (ore readability)
 

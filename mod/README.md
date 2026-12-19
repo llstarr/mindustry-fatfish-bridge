@@ -87,6 +87,8 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 
 `pause_build` 不带 `id`/`tx,ty` 时暂停全部建造计划；带目标时只暂停指定计划。它把 `BuildPlan` 从 `unit.plans` 移出并暂存，世界里的 ConstructBuild 半成品和进度保留。`resume_build` 按 `id`（`build-<tx>-<ty>`）或 `tx,ty` 重新加入队列最前；单位必须在 `buildRange` 内。`cancel_build` 按 `id` 或 `tx,ty` 移除计划；若该格有 ConstructBuild 半成品会直接移除（已投入材料不退回）。`stop` 只停移动/开火/采矿，不清空建造计划；`move`/`shoot`/`mine` 也不会清空已排队计划。材料不足时 BuilderComp 保留计划并等待；state 的 `waiting` 和 `missing` 会标出。
 
+`place` 的 `rotation` 与游戏一致：**0=右、1=上、2=左、3=下**（`ty` 增大为北/上）；`BuildPlan`/`Call.beginPlace` 原样传递。`/tiles` 现在有 `ore` 字段（矿是 floor/overlay，`block` 多为 `air`）和建筑的 `rotation`。核心只接收物品，不会主动向传送带吐料；要从核心取料需要 `unloader`（或直接用钻头/工厂供料）。
+
 非 instant 的 `place` 会把 `BuildPlan` 加入玩家单位的建造队列，由 `BuilderComp` 在单位进入建造范围、有核心和资源后调用 `Call.beginPlace` 并施工。目标超出单位 `buildRange` 时会直接失败；`place` 前会停止当前移动/采矿/开火并重新打开建造模式。`instant` 仍直接调用 `Call.constructFinish`。
 
 `place` 只接受玩家建造栏中的合法方块：`placeablePlayer`、可见、有分类、适用于当前环境；内部/占位方块（如 `build1`、`build2`、`air`）会被拒绝。战役模式要求 `block.unlockedNowHost()`（科技树已研究），沙盒/自定义游戏按游戏建造菜单的解锁规则处理。
@@ -106,7 +108,7 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 - `cores`、`units`、`enemies`、`buildings`：最多 64 条列表（`cores` 16 条）；建筑只列玩家/核心 900 世界单位内的非核心建筑。计划/施工中的 `ConstructBuild` 会在 `buildings` 里显示目标方块的 `block` 名称，并带 `planned: true`、`constructing`/`deconstructing`、`progress`，不把内部 `build1` 当成真建筑；`/tiles` 同样带这些字段
 - `buildPlans`：所有未完成建造计划（最多 64 条）和 `buildPlanCount`。字段：`id`、`block`、`tx`/`ty`、`rotation`、`state`（`queued`/`building`/`paused`/`orphaned`）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`；有半成品时带 `health`/`maxHealth`。`missing` 是 `[{item,need,have}]`，按当前进度估算还缺的核心材料；`waiting:true` 表示有缺料（或无核心）。`orphaned` 是桥接/游戏重启后仍存在、但没有活动 `BuildPlan` 的半成品，可用 `resume_build` 恢复，或用 `cancel_build` 移除
 - `research`：`campaign`、`planet`、`allUnlocked`；战役中给 `researchable`（`name`、`type`、`cost`、`missing`、`ready`）、`unlocked`、对应计数；各列表最多 64 条
-- `oreSummary`：`centerX`/`centerY`/`centerSource`；`items[]` 按矿种给最近矿片的 `nearestX`/`nearestY`、`distance`、`x1/y1/x2/y2`、`tiles` 和全图 `patchCount`。矿片按同种 floor/overlay `itemDrop` 的 8 邻接连通扫描，忽略被建筑占据的格子
+- `oreSummary`：`centerX`/`centerY`/`centerSource`；`items[]` 按矿种给最近矿片的 `nearestX`/`nearestY`、`distance`、`x1/y1/x2/y2`、`tiles` 和全图 `patchCount`。矿片按同种 floor/overlay `itemDrop` 的 8 邻接连通扫描，忽略被建筑占据的格子。Triad 的矿位随每次加载由默认矿生成滤镜重新分布，应以当前局的这个字段为准
 - `unitCount`、`enemyCount`、`buildingCount`、`coreCount`、`nearbyRadius`
 
 事件类型：`wave`、`game_over`、`world_load`、`state`（只记录进出主菜单）、`core_low`、`player_dead`、`move_arrived`、`target_lost`、`mine_done`。

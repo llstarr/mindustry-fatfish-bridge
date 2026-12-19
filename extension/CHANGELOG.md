@@ -8,6 +8,8 @@
   center/source and patch counts.
 - `md_tiles` exposes an explicit `ore` field and `rotation` for built blocks, making
   conveyor direction/ore checks unambiguous; environment prompt documents 0=right/1=up/2=left/3=down and that core output needs an unloader or drill feed.
+- Environment prompt/state docs note that Triad ore positions regenerate on each new game;
+  use live `state.oreSummary` rather than fixed coordinates.
 - Added `md_map` tool: fetches `/map.png` as an image blob, with optional crop center/radius
   and scale; coordinates and legend are rendered in the image.
 - Added `research` action for campaign TechTree research (`name`/`block`); `/state.research`
