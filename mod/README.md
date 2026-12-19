@@ -90,7 +90,7 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 
 `place` 只接受玩家建造栏中的合法方块：`placeablePlayer`、可见、有分类、适用于当前环境；内部/占位方块（如 `build1`、`build2`、`air`）会被拒绝。战役模式要求 `block.unlockedNowHost()`（科技树已研究），沙盒/自定义游戏按游戏建造菜单的解锁规则处理。
 
-`shoot` 会逐帧设置 `unit.aim()`、`unit.controlWeapons(true, shooting)`，并在单位 `faceTarget` 时调用 `unit.lookAt()` 转向目标。`alpha`/`gamma` 这类核心单位的武器朝正前方发射，如果只调用 `aim` 而不让单位转身，即使 `unit.shooting=true` 也不会开火。目标仍需在武器的实际射程内；超出射程时单位会继续瞄准/转向，但不会造成伤害。
+`shoot` 会逐帧设置 `unit.aim()`、`unit.controlWeapons(true, shooting)`，并在单位 `faceTarget` 时调用 `unit.lookAt()` 转向目标。`alpha`/`gamma` 这类核心单位的武器朝正前方发射，如果只调用 `aim` 而不让单位转身，即使 `unit.shooting=true` 也不会开火。目标仍需在武器的实际射程内；超出射程时单位会继续瞄准/转向，但不会造成伤害。无武器单位调用 `shoot` 会直接返回错误（不会误报 `ok`）。
 
 ### `/state` 快照
 

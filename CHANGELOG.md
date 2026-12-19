@@ -37,6 +37,8 @@ validation, plan-display, and shoot fixes from the previous local commit.
   turns `faceTarget` units toward the target.
 - `stop` does not clear or pause build plans; `move`/`shoot`/`mine` do not clear them either
   (they may still leave the unit outside build range).
+- `shoot` now rejects units without weapons immediately instead of returning `ok` with
+  `unit.shooting=true`; weaponed core units such as gamma still use the normal aim/fire path.
 
 ## v0.1.2 — 2026-12-19
 

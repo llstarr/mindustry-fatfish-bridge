@@ -145,7 +145,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 |---|---|---|
 | `move` | `x`,`y` 或 `tx`,`ty` | 玩家单位移动到目标点；到达时模组推 `move_arrived`。使用游戏自带 `ControlPathfinder` |
 | `stop` | 无 | 停止移动、开火、采矿，释放输入锁；不会清空或暂停 `unit.plans` |
-| `shoot` | `target`（敌方单位 id）或 `x`,`y`/`tx`,`ty`；`on?: boolean` | 瞄准并开火；`faceTarget` 单位会转向目标；目标须在武器射程内才会掉血；`on:false` 只停火。目标是己方单位会被拒绝 |
+| `shoot` | `target`（敌方单位 id）或 `x`,`y`/`tx`,`ty`；`on?: boolean` | 瞄准并开火；`faceTarget` 单位会转向目标；目标须在武器射程内才会掉血；无武器单位会直接报错；`on:false` 只停火。目标是己方单位会被拒绝 |
 | `mine` | `tx`,`ty` | 让玩家单位开采该地块；不可采时会返回原因 |
 | `place` | `block`,`tx`,`ty`；`rotation?: 0–3`；`instant?: boolean` | 放置方块；只接受玩家建造栏中的合法方块（拒绝 `build1`、`air` 等内部方块；战役需科技树已解锁）。`instant:true` 跳过施工；非 instant 会加入玩家单位建造队列，目标必须在建造范围内，否则返回错误 |
 | `break` | `tx`,`ty`；`instant?: boolean` | 拆除方块；`instant:true` 直接完成 |

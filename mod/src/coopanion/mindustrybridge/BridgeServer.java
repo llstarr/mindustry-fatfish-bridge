@@ -1276,6 +1276,10 @@ public class BridgeServer{
         }
         Unit unit = requireUnit(result);
         if(unit == null) return false;
+        if(!unit.type.hasWeapons()){
+            fail(result, "当前单位 " + unit.type.name + " 没有武器，不能执行 shoot；建造/修复/搬运类单位不能开火");
+            return false;
+        }
         int targetId = args.getInt("target", -1);
         if(targetId >= 0){
             Unit target = Groups.unit.getByID(targetId);

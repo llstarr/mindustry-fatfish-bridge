@@ -9,6 +9,7 @@
   `waiting`, and `missing` (`{item, need, have}`) resource deficits.
 - Documented that `stop` does not pause/clear plans and that `pause`/`resume` affect game
   time, not the build queue.
+- Documented that `shoot` on a unit without weapons now errors instead of returning `ok`.
 - `md_diag` build string now reports `0.1.3`.
 - Mod requires Mindustry Bridge 0.1.3 for the new actions and state fields.
 
