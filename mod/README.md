@@ -70,6 +70,7 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 | POST | `/act` | 执行一个动作 |
 | GET | `/maps` | 地图列表及可用模式 |
 | GET | `/tiles?cx=&cy=&r=` | 局部地块，`r` 最大 16；返回 `block`/`floor`/`overlay`/`ore`/`team`/`rotatable`，有建筑时带 `rotation` |
+| GET | `/block?name=<id>` 或 `/block?tx=&ty=` | 单个方块/建筑的内容定义（类似游戏内详情面板）：介绍、成本、耗电/发电、配方/燃料、弹药、射程、尺寸、钻头、维修等 |
 | GET | `/map.png?cx=&cy=&r=&scale=` | 整张地图/局部 PNG 缩略图；`r` 半径（地块），`scale` 1–8 像素/格，默认全图 4px/格；带坐标刻度和图例 |
 
 `/act` 请求体是 JSON，例如：
@@ -113,6 +114,11 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 - `oreSummary`：`centerX`/`centerY`/`centerSource`；`items[]` 按矿种给最近矿片的 `nearestX`/`nearestY`、`distance`、`x1/y1/x2/y2`、`tiles` 和全图 `patchCount`。矿片按同种 floor/overlay `itemDrop` 的 8 邻接连通扫描，忽略被建筑占据的格子。Triad 的矿位随每次加载由默认矿生成滤镜重新分布，应以当前局的这个字段为准
 - `unitCount`、`enemyCount`、`buildingCount`、`coreCount`、`nearbyRadius`
 - **仅 `?detailed=1`**：`buildings[]` 额外带 `items`/`itemTotal`/`itemCapacity`、`liquids`/`liquidTotal`/`liquidCapacity`、`enabled`、`status`、`working`、`efficiency`、`progress`、`warmup`、炮台 `shooting`/`ammo`/`ammoTotal`/`maxAmmo`、`missing`、`power`（`status`、`grid`、`production`、`maxProduction`、电池 `storage`），以及顶层 `powerGrids[]`（`produced`/`needed` 每秒、`balance`、`satisfaction`、`stored`/`capacity`、producer/consumer/battery 数）。空 items/liquids 不输出。`rotatable` 标记方块是否可旋转；`pneumatic-drill`/`graphite-press`/`combustion-generator` 等为 false，rotation 正常锁定 0。发电机工作看 `working` 与 `power.production`（沙盒 `power-source` 的 `status` 可能仍是 `noInput`）。`/tiles` 和 `buildPlans` 也带 `rotatable`。
+
+关联接口（已放置建筑的实际状态）：
+
+- `GET /state?detailed=1`：`buildings[]` 的 items/liquids/power/运行状态/缺料/炮台弹药，以及顶层 `powerGrids[]`；默认 `/state` 仍精简。
+- `GET /block?name=<id>`（或 `tx=&ty=`）：读方块/建筑**内容定义**，类似游戏内详情面板。返回 `id`、`name`、`description`、`details`、`category`、`size`、`health`、`armor`、`requirements`、`buildTimeTicks`/`buildTimeSeconds`、`power`（`use`/`usePerSecond`、`production`/`productionPerSecond`、电池 `capacity`/`buffered`）、`recipe`（`craftTime`、`inputs`/`outputs`）、`fuels`、`turret`（`maxAmmo`/`ammo` 等）、`range`/`rangeTiles`、`drill`、`repair` 等；没有的字段会省略。
 
 事件类型：`wave`、`game_over`、`world_load`、`state`（只记录进出主菜单）、`core_low`、`player_dead`、`move_arrived`、`target_lost`、`mine_done`。
 

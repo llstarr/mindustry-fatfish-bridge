@@ -134,6 +134,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 | `md_act` | `action` + 动作参数 | 执行一个动作，返回动作结果和最新局面 |
 | `md_wait` | `seconds?: 1–20`（默认 8）、`until?: string`（默认 `any`） | 等下一个游戏事件；`until` 可用 `wave` / `game_over` / `world_load` / `core_low` / `player_dead` / `state` / `move_arrived` / `target_lost` |
 | `md_tiles` | `cx?`、`cy?`、`r?: 1–16` | 读地图局部地块（`block`/`floor`/`overlay`/`ore`、队伍、建筑血量与 `rotation`/`rotatable`）；省略中心则用玩家所在格 |
+| `md_block` | `name?` 或 `tx?`/`ty?` | 查询单个方块/建筑的内容定义（不依赖是否已放置）：`id`/`name`/`description`/`details`、`requirements` 成本、`size`/`health`、`power`（`use`/`usePerSecond`、`production`/`productionPerSecond`、电池 `capacity`）、`recipe`（输入/输出/`craftTime`）、`fuels`、`turret.ammo`、`range`/`rangeTiles`、`drill`、`repair` 等；`name` 是方块 id（如 `mender`、`laser-drill`），或给 `tx,ty` 查当前格/建筑 |
 | `md_map` | `cx?`、`cy?`、`r?`、`scale?: 1–8` | 返回整张地图/局部 PNG 缩略图；有坐标刻度、分矿种图例，核心/玩家/敌人/建筑/施工中/各矿种上色 |
 | `md_maps` | 无 | 列出可用地图及可用模式 |
 | `md_diag` | 无 | 连接诊断：扫描到的桥接端口、`/health`、当前配置 |
@@ -186,6 +187,19 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 - `core.itemTotal` / `core.itemCapacity` 也会返回，方便判断核心还能装多少。
 
 默认 `/state` 不输出上述详情；发电机看 `working` 和 `power.production`，不要只看 `status`（沙盒 `power-source` 会显示 `noInput` 但仍在发电）。
+
+### 方块/建筑详情（`md_block` / `/block`）
+
+`md_block name=mender`（或 `md_block tx=.. ty=..` 查当前格/建筑）读取**内容定义**，类似游戏内方块详情面板，不需要先放置：
+
+- 身份/说明：`id`、`name`（当前游戏语言）、`description`、`details`（若有）；
+- 成本/面板：`category`、`size`、`health`、`armor`、`requirements`（`[{item, amount}]`）、`buildTimeTicks`/`buildTimeSeconds`、`rotatable`/`lockRotation`、`hasItems`/`itemCapacity`、`hasLiquids`/`liquidCapacity`、`hasPower`/`outputsPower`；
+- `power`：`use`/`usePerSecond`、`production`/`productionPerSecond`、电池 `capacity`/`buffered`、`outputs`。例如 `mender` 为 `use=0.3`、`usePerSecond=18`；`combustion-generator` 为 `production=1`、`productionPerSecond=60`；`laser-drill` 为 `use=1.1`、`usePerSecond=66`；
+- `recipe`：`craftTimeTicks`/`craftTimeSeconds`、`inputs`（含 `optional:true` 的增效输入）、`outputs`；`fuels` 列出发电机可烧的物品；
+- `turret`：`maxAmmo`、`ammoPerShot`、`reloadTicks`/`reloadSeconds`、`targetAir`/`targetGround`，`ammo` 列出弹种及 `ammoMultiplier`/`damage`/`rangeChange`/`reloadMultiplier`；
+- `range`/`rangeTiles`（世界单位/格数，如 `mender` 为 40/5，`duo` 为 160/20）；`drill`（`tier`、`drillTimeTicks`、`drillTimeSeconds`、`hardnessDrillMultiplier`、`liquidBoostIntensity`）；`repair`（`healPercent`、`reloadTicks`/`reloadSeconds`、`phaseBoost`、`phaseRangeBoost`）。
+
+`/block` 是桥接的原始接口：`GET /block?name=<id>` 或 `GET /block?tx=&ty=`；失败时返回 `{error: "..."}`。`md_view detailed=true` 仍然用于看**已放置**建筑的实际物品/液体/电量/运行状态。
 
 ### 科技研究（`research` / `state.research`）
 

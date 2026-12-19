@@ -58,6 +58,7 @@ Windows 的 Program Files 目录可能需要管理员权限；没有权限时可
 | `md_act` | `action` + 参数 | 执行一个动作，返回动作结果与最新局面 |
 | `md_wait` | `seconds?: 1–20`、`until?: string` | 等一个游戏事件；`until` 可为 `wave`/`game_over`/`world_load`/`core_low`/`player_dead`/`state`/`move_arrived`/`target_lost`/`any` |
 | `md_tiles` | `cx?`、`cy?`、`r?: 1–16` | 读局部地块；含 `ore` 字段和建筑 `rotation`/`rotatable` |
+| `md_block` | `name?` 或 `tx?`/`ty?` | 查询单个方块/建筑的详情定义：介绍、成本、耗电/发电（每秒）、配方、燃料、弹药、射程、尺寸、钻头、维修等；`name` 用方块 id |
 | `md_map` | `cx?`、`cy?`、`r?`、`scale?: 1–8` | 返回当前地图的 PNG 缩略图；有坐标刻度和分矿种图例；默认全图 4px/格 |
 | `md_maps` | 无 | 列出地图与模式 |
 | `md_diag` | 无 | 连接诊断（端口、`/health`、配置） |
@@ -85,6 +86,8 @@ Windows 的 Program Files 目录可能需要管理员权限；没有权限时可
 `md_view` 的 `state.buildPlans` 会列出未完成计划：`id`、`block`、`tx/ty`、`rotation`/`rotatable`、`state`（queued/building/paused/orphaned）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`，有半成品时带 `health/maxHealth`。`missing` 是 `[{item,need,have}]`，列出按当前进度估算还缺的核心材料；`waiting:true` 表示缺料（或无核心），计划会保留等待。暂停/失效的计划可用 `resume_build` 恢复，`id` 格式是 `build-<tx>-<ty>`；挂着的计划可用 `cancel_build` 清理。非 instant `break` 也用真实拆除 `BuildPlan`（需要单位在 `buildRange` 内），不再只是直接 `Call.beginBreak`。
 
 `md_view detailed=true`（桥接 `/state?detailed=1`）时，附近建筑才有详情：`items`/`itemTotal`/`itemCapacity`、`liquids`/`liquidTotal`/`liquidCapacity`、`enabled`/`status`/`working`/`efficiency`/`progress`/`warmup`、炮台 `shooting`/`ammo`/`ammoTotal`/`maxAmmo`、`missing`、`power`（`status`/`grid`/`production`/`maxProduction`/电池 `storage`）。顶层 `powerGrids[]` 给每个电网的 `produced`/`needed`（每秒）、`balance`、`satisfaction`、`stored`/`capacity` 和数量统计。默认不返回这些字段。`rotatable:false` 的方块（气动钻、石墨压机、燃烧发电机等）在 160.8 中本身不可旋转，`rotation:0` 是正常的；2×2 方块的 `tx,ty` 是左下角锚点。
+
+`md_block name=<id>`（或 `tx,ty`）会把桥接 `/block` 的内容定义转成 JSON：`name`/`description`/`details`、`requirements`、`power.usePerSecond`/`productionPerSecond`、`recipe`、`fuels`、`turret.ammo`、`range`/`rangeTiles`、`size`、`drill`、`repair` 等。例如 `mender` 18/s、`combustion-generator` 60/s、`laser-drill` 66/s（`use=1.1`）。
 
 `state.research` 在战役中列出 `researchable`（名称、类型、剩余 cost、缺料 missing、是否 ready）和 `unlocked`，以及 `researchableCount`/`unlockedCount`；非战役时 `allUnlocked:true`、`researchable:[]`。`md_act research name=<id>` 使用 160.8 的 `TechTree` 节点要求、核心材料、前置节点/目标和 `unlock()`/`save()` 逻辑；这是一次性完整研究，不足时不会消耗材料。
 

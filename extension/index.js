@@ -570,6 +570,29 @@ function create(ctx) {
       },
     },
     {
+      name: `${TOOL_PREFIX}block`,
+      description: '查询一个方块/建筑的内容定义（类似游戏内详情面板）：名称、介绍 description/details、成本 requirements、尺寸/血量、耗电/发电 power（use/usePerSecond、production/productionPerSecond、电池 capacity）、配方 recipe（inputs/outputs/craftTime/fuelDuration）、燃料 fuels、弹药 ammo/turret、射程 range/rangeTiles、钻头 drill、维修 repair。name 用方块 id（如 mender、laser-drill、combustion-generator）；或用 tx,ty 查当前格/建筑。默认返回单个方块详情，不会像 md_view 那样带整个局面。',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: '方块 id，例如 mender、laser-drill、combustion-generator' },
+          tx: { type: 'integer', description: '地块 x；查当前格/建筑，需要同时给 ty' },
+          ty: { type: 'integer', description: '地块 y；查当前格/建筑，需要同时给 tx' },
+        },
+        additionalProperties: false,
+      },
+      tags: ['read'],
+      barrierAfter: true,
+      handler: async (args) => {
+        const params = new URLSearchParams()
+        if (args.name !== undefined) params.set('name', String(args.name))
+        if (args.tx !== undefined) params.set('tx', String(args.tx))
+        if (args.ty !== undefined) params.set('ty', String(args.ty))
+        if (!params.toString()) throw new Error('md_block 需要 name，或同时给 tx,ty')
+        return fit(await request(`/block?${params.toString()}`))
+      },
+    },
+    {
       name: `${TOOL_PREFIX}map`,
       description: '把当前地图渲染成 PNG 缩略图并作为图片返回。默认全图、4 像素/格；可传 r（以玩家/核心或 cx,cy 为中心的半径，地块坐标）、scale（1–8 像素/格）和 cx,cy。图内有坐标刻度与颜色图例：核心金、玩家白/青、敌人红、建筑按队伍色、铜橙、铅紫、煤浅灰、砂浅黄、钛青、废料黄绿、钍粉、施工黄框。',
       parameters: {

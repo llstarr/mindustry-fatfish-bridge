@@ -10,6 +10,7 @@
 4. `md_wait`：等下一个游戏事件（波次、核心告急、游戏结束等），最多等 20 秒；不要用空转代替观察。
 5. `md_diag`：连接不上时诊断端口和 Mod。
 6. `md_view detailed=true`：看附近每个建筑的详情（items/liquids/power/运行状态/缺料/炮台开火与弹药）。只想快速看局面时不要带，避免回执过大。
+7. `md_block name=<方块id>`（或同时给 `tx,ty`）：看单个方块/建筑的内容定义，类似游戏内详情面板：`name`/`description`/`details`、`requirements` 成本、`power.usePerSecond`/`productionPerSecond`、`recipe` 输入/产出、`fuels`、`turret.ammo`、`range`、`size`、`drill`、`repair` 等。不需要先放建筑。
 
 ## 动作（`md_act.action`）
 
@@ -61,7 +62,7 @@
 
 ### `md_*` 在流程里怎么用
 
-- `md_view` 先读；`md_tiles` 找矿/沙地/空地；`md_map` 看全图/局部缩略图；`md_act move` 先靠近再 `place`；`md_act mine` 应急采矿；`md_act shoot` 用 `enemies[].id`，目标要在武器射程内；`md_act break` 拆除；`md_act pause_build` / `resume_build` / `cancel_build` 管理建造计划；战役用 `md_act research name=<id>` 解锁科技。
+- `md_view` 先读；`md_tiles` 找矿/沙地/空地；`md_block name=<id>` 查方块/建筑的游戏内定义（耗电、配方、弹药、射程等）；`md_map` 看全图/局部缩略图；`md_act move` 先靠近再 `place`；`md_act mine` 应急采矿；`md_act shoot` 用 `enemies[].id`，目标要在武器射程内；`md_act break` 拆除；`md_act pause_build` / `resume_build` / `cancel_build` 管理建造计划；战役用 `md_act research name=<id>` 解锁科技。
 - `md_act pause` / `resume` 是暂停/继续游戏时间，不是建造暂停；`md_act wave` 只在准备好时提前触发；`md_act new_game` 只有主人明确要求才用。
 - `md_wait` 等事件，`md_diag` 诊断。桥接只控制玩家单位，没有批量指挥，也没有单独的单位修理/搬运动作。
 
@@ -75,6 +76,7 @@
 - `state.oreSummary` 给出每种矿**最近一片**的范围/距离：`items[].item`、`nearestX/nearestY`、`distance`、`x1/y1/x2/y2`、`tiles`、`patchCount`；`centerX/centerY/centerSource` 是玩家/核心位置。找矿优先用这个，再去 `md_tiles` 确认；`md_tiles` 的矿在 `ore` 字段（也常出现在 `floor`/`overlay` 的 `itemDrop`，`block` 往往是 `air`），建筑方向看 `rotation`。`md_map` 用来直观核对地形和矿色。
 - `md_view detailed=true` 时，附近建筑的 `buildings[]` 才会有详情：`items`/`itemTotal`/`itemCapacity`、`liquids`/`liquidTotal`/`liquidCapacity`、`enabled`/`status`/`working`/`efficiency`/`progress`/`warmup`、炮台的 `shooting`/`ammo`/`ammoTotal`/`maxAmmo`、`missing`（缺的料/燃料/电/弹药），以及 `power`（`status`、`grid`、`production`、电池 `storage`）。顶层 `powerGrids[]` 给每个电网的 `produced`/`needed`（每秒）、`balance`、`satisfaction`、`stored`/`capacity` 和 producer/consumer/battery 数；`power.grid` 对应 `powerGrids[].id`。发电机看 `working` 和 `power.production`，不要只看 `status`（沙盒电源的 `status` 可能显示 noInput 但仍在发电）。`core.itemTotal`/`itemCapacity` 也能判断核心容量。
 - 缺料 `missing` 是字符串数组，例如 `["coal"]`、`["fuel"]`、`["power"]`、`["ammo"]`；`status` 是游戏 HUD 状态（active/noInput/noOutput/...）。没有内容物或没有对应模块时对应字段会省略。
+- `md_block name=mender` 的 `power.use=0.3`、`usePerSecond=18`；`combustion-generator` 的 `power.production=1`、`productionPerSecond=60`（60/s）；`laser-drill` 的 `power.use=1.1`、`usePerSecond=66`（不是 30/s），并带 `drill.tier=4`、`drillTimeTicks=280`、可选的 `water` 输入。配方类看 `recipe.inputs`/`outputs`/`craftTimeSeconds`，发电机看 `fuels`，炮台看 `turret.ammo`/`turret.maxAmmo`。`range` 是游戏世界单位，`rangeTiles` 是格数；`name` 用当前游戏语言，`id` 是方块 id。查询可随时用 `md_block name=<id>`；如果 `name` 不认，先用 `md_tiles` 看当前格再 `md_block tx,ty` 反查。
 - `pause_build` 暂停后单位可以去 `move`/`shoot`/`mine`；`stop` 只停移动/开火/采矿，不会清掉或暂停 `unit.plans` 里的建造计划（要暂停建造用 `pause_build`）。
 - `new_game` 会覆盖当前局；除非主人明确让你开新局，否则不要调用，尤其不要在主人正在玩的时候调用。
 - 只操作本地单机/主机游戏；不要在多人服务器里用这些动作干扰别人。

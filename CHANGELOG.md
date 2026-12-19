@@ -5,6 +5,18 @@
 Build-plan pause/resume and waiting-state release. This also rolls in the pending place,
 validation, plan-display, and shoot fixes from the previous local commit.
 
+### Added (block details interface)
+
+- `GET /block?name=<id>` (or `tx=&ty=`) returns a block/building definition similar to the
+  in-game details panel: localized `name`, `description`/`details`, `category`, `size`,
+  `health`/`armor`, `requirements` cost, `power` (`use`/`usePerSecond` and
+  `production`/`productionPerSecond`; battery `capacity`/`buffered`), `recipe`
+  (`craftTime`, optional `inputs`, `outputs`), `fuels`, `turret.ammo`, `range`/`rangeTiles`,
+  `drill` and `repair`. Examples: `mender` 18 power/s, `combustion-generator` 60/s,
+  `laser-drill` 66/s.
+- Extension tool `md_block(name? | tx,ty)` exposes that endpoint. It does not require a
+  placed building; `md_view detailed:true` remains for the live state of placed buildings.
+
 ### Added (detailed building state) and fixed (break / 2x2 rotation)
 
 - `GET /state?detailed=1` (extension `md_view detailed:true`) adds per-building items,

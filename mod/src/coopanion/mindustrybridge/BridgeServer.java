@@ -17,6 +17,7 @@ import mindustry.ai.ControlPathfinder;
 import mindustry.content.TechTree;
 import mindustry.content.TechTree.TechNode;
 import mindustry.core.GameState;
+import mindustry.entities.bullet.BulletType;
 import mindustry.entities.units.BuildPlan;
 import mindustry.game.EventType.ResearchEvent;
 import mindustry.game.Gamemode;
@@ -40,13 +41,19 @@ import mindustry.world.Build;
 import mindustry.world.Tile;
 import mindustry.world.blocks.ConstructBlock;
 import mindustry.world.blocks.ConstructBlock.ConstructBuild;
+import mindustry.world.blocks.defense.MendProjector;
 import mindustry.world.blocks.defense.turrets.ItemTurret;
 import mindustry.world.blocks.defense.turrets.ItemTurret.ItemEntry;
 import mindustry.world.blocks.defense.turrets.ItemTurret.ItemTurretBuild;
+import mindustry.world.blocks.defense.turrets.LiquidTurret;
 import mindustry.world.blocks.defense.turrets.Turret;
 import mindustry.world.blocks.defense.turrets.Turret.TurretBuild;
+import mindustry.world.blocks.power.ConsumeGenerator;
 import mindustry.world.blocks.power.PowerGenerator;
 import mindustry.world.blocks.power.PowerGraph;
+import mindustry.world.blocks.production.Drill;
+import mindustry.world.blocks.production.GenericCrafter;
+import mindustry.world.blocks.sandbox.PowerSource;
 import mindustry.world.blocks.storage.CoreBlock.CoreBuild;
 import mindustry.world.consumers.Consume;
 import mindustry.world.consumers.ConsumeItemExplode;
@@ -62,6 +69,7 @@ import mindustry.world.modules.ItemModule;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Field;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -195,6 +203,10 @@ public class BridgeServer{
         server.createContext("/tiles", exchange -> {
             String query = queryOf(exchange);
             respond(exchange, () -> onMain(() -> tilesJson(query), STATE_TIMEOUT_MS));
+        });
+        server.createContext("/block", exchange -> {
+            String query = queryOf(exchange);
+            respond(exchange, () -> onMain(() -> blockDetailsJson(query), STATE_TIMEOUT_MS));
         });
         server.createContext("/map.png", this::handleMapPng);
     }
@@ -1371,6 +1383,306 @@ public class BridgeServer{
         }
         put(root, "maps", maps);
         return json(root);
+    }
+
+    private static Float publicFloat(Object target, String fieldName){
+        if(target == null) return null;
+        try{
+            Field field = target.getClass().getField(fieldName);
+            if(field.getType() == float.class) return field.getFloat(target);
+        }catch(Throwable ignored){
+        }
+        return null;
+    }
+
+    private static void putItemStackList(JsonValue root, String key, ItemStack[] stacks){
+        if(stacks == null || stacks.length == 0) return;
+        JsonValue arr = arr();
+        for(ItemStack stack : stacks){
+            if(stack == null || stack.item == null) continue;
+            JsonValue entry = obj();
+            put(entry, "item", str(stack.item.name));
+            put(entry, "amount", num((long)stack.amount));
+            arr.addChild(entry);
+        }
+        if(arr.child != null) put(root, key, arr);
+    }
+
+    private String blockDetailsJson(String query){
+        JsonValue out = obj();
+        String wanted = queryParam(query, "name");
+        Block block = null;
+        String source = null;
+        if(wanted != null && !wanted.trim().isEmpty()){
+            block = Vars.content.block(wanted.trim());
+            source = "name";
+        }else{
+            String rawX = queryParam(query, "tx");
+            String rawY = queryParam(query, "ty");
+            if(rawX != null && rawY != null && Vars.world != null){
+                int tx = parseAxis(rawX, Integer.MIN_VALUE);
+                int ty = parseAxis(rawY, Integer.MIN_VALUE);
+                if(tx != Integer.MIN_VALUE && ty != Integer.MIN_VALUE){
+                    Tile tile = Vars.world.tile(tx, ty);
+                    if(tile != null){
+                        if(tile.build != null){
+                            block = tile.build.block;
+                            if(tile.build instanceof ConstructBuild cb && cb.current != null) block = cb.current;
+                        }else{
+                            block = tile.block();
+                        }
+                        source = "tile";
+                    }
+                }
+            }
+        }
+        if(block == null){
+            if(wanted != null && !wanted.trim().isEmpty()){
+                fail(out, "找不到方块: " + wanted.trim());
+            }else{
+                fail(out, "block 需要 name=<方块 id> 或 tx/ty=<地块坐标>");
+            }
+            return json(out);
+        }
+
+        put(out, "source", str(source));
+        put(out, "id", str(block.name));
+        put(out, "name", str(block.localizedName != null && !block.localizedName.isEmpty() ? block.localizedName : block.name));
+        if(block.description != null && !block.description.trim().isEmpty()) put(out, "description", str(block.description));
+        if(block.details != null && !block.details.trim().isEmpty()) put(out, "details", str(block.details));
+        put(out, "category", str(block.category != null ? block.category.name() : "?"));
+        put(out, "size", num((long)block.size));
+        if(block.health > 0) put(out, "health", num((long)block.health));
+        if(block.armor != 0f) put(out, "armor", num(round3(block.armor)));
+        if(block.buildTime >= 0f){
+            put(out, "buildTimeTicks", num(round3(block.buildTime)));
+            put(out, "buildTimeSeconds", num(round3(block.buildTime / 60f)));
+        }
+        put(out, "rotatable", bool(block.rotate));
+        put(out, "lockRotation", bool(block.lockRotation));
+        put(out, "hasItems", bool(block.hasItems));
+        if(block.itemCapacity > 0) put(out, "itemCapacity", num((long)block.itemCapacity));
+        put(out, "hasLiquids", bool(block.hasLiquids));
+        if(block.liquidCapacity > 0f) put(out, "liquidCapacity", num(round3(block.liquidCapacity)));
+        put(out, "hasPower", bool(block.hasPower));
+        put(out, "outputsPower", bool(block.outputsPower));
+        putItemStackList(out, "requirements", block.requirements);
+
+        putBlockPower(out, block);
+        Float range = publicFloat(block, "range");
+        if(range != null && range > 0f){
+            put(out, "range", num(round3(range)));
+            put(out, "rangeTiles", num(round3(range / Vars.tilesize)));
+        }
+        putBlockRecipe(out, block);
+        putBlockAmmo(out, block);
+        putDrillDetails(out, block);
+        putRepairDetails(out, block);
+        return json(out);
+    }
+
+    private void putBlockPower(JsonValue out, Block block){
+        ConsumePower consume = block.consPower;
+        float use = consume != null ? consume.usage : 0f;
+        float production = 0f;
+        if(block instanceof PowerGenerator generator) production = generator.powerProduction;
+        else if(block instanceof PowerSource source) production = source.powerProduction;
+        if(!block.hasPower && !block.outputsPower && consume == null && production <= 0f) return;
+
+        JsonValue power = obj();
+        if(block.outputsPower || production > 0f) put(power, "outputs", bool(true));
+        if(use > 0.0001f){
+            put(power, "use", num(round3(use)));
+            put(power, "usePerSecond", num(round3(use * 60f)));
+        }
+        if(production > 0.0001f){
+            put(power, "production", num(round3(production)));
+            put(power, "productionPerSecond", num(round3(production * 60f)));
+        }
+        if(consume != null && consume.capacity > 0f) put(power, "capacity", num(round3(consume.capacity)));
+        if(consume != null) put(power, "buffered", bool(consume.buffered));
+        if(power.child != null) put(out, "power", power);
+    }
+
+    private void addRecipeInputs(JsonValue inputs, Consume[] consumers, boolean optional){
+        if(consumers == null) return;
+        for(Consume consumer : consumers){
+            if(consumer == null) continue;
+            if(consumer instanceof ConsumeItems items){
+                if(items.items == null) continue;
+                for(ItemStack stack : items.items){
+                    if(stack == null || stack.item == null) continue;
+                    JsonValue entry = obj();
+                    put(entry, "item", str(stack.item.name));
+                    put(entry, "amount", num((long)stack.amount));
+                    if(optional) put(entry, "optional", bool(true));
+                    inputs.addChild(entry);
+                }
+            }else if(consumer instanceof ConsumeLiquids liquids){
+                if(liquids.liquids == null) continue;
+                for(LiquidStack stack : liquids.liquids){
+                    if(stack == null || stack.liquid == null) continue;
+                    JsonValue entry = obj();
+                    put(entry, "liquid", str(stack.liquid.name));
+                    put(entry, "amount", num(round3(stack.amount)));
+                    if(optional) put(entry, "optional", bool(true));
+                    inputs.addChild(entry);
+                }
+            }else if(consumer instanceof ConsumeLiquid liquid){
+                if(liquid.liquid == null) continue;
+                JsonValue entry = obj();
+                put(entry, "liquid", str(liquid.liquid.name));
+                put(entry, "amount", num(round3(liquid.amount)));
+                if(optional) put(entry, "optional", bool(true));
+                inputs.addChild(entry);
+            }
+        }
+    }
+
+    private void addItemOutputs(JsonValue outputs, ItemStack[] stacks, ItemStack single){
+        if(stacks != null && stacks.length > 0){
+            for(ItemStack stack : stacks){
+                if(stack == null || stack.item == null) continue;
+                JsonValue entry = obj();
+                put(entry, "item", str(stack.item.name));
+                put(entry, "amount", num((long)stack.amount));
+                outputs.addChild(entry);
+            }
+        }else if(single != null && single.item != null){
+            JsonValue entry = obj();
+            put(entry, "item", str(single.item.name));
+            put(entry, "amount", num((long)single.amount));
+            outputs.addChild(entry);
+        }
+    }
+
+    private void addLiquidOutputs(JsonValue outputs, LiquidStack[] stacks, LiquidStack single){
+        if(stacks != null && stacks.length > 0){
+            for(LiquidStack stack : stacks){
+                if(stack == null || stack.liquid == null) continue;
+                JsonValue entry = obj();
+                put(entry, "liquid", str(stack.liquid.name));
+                put(entry, "amount", num(round3(stack.amount)));
+                outputs.addChild(entry);
+            }
+        }else if(single != null && single.liquid != null){
+            JsonValue entry = obj();
+            put(entry, "liquid", str(single.liquid.name));
+            put(entry, "amount", num(round3(single.amount)));
+            outputs.addChild(entry);
+        }
+    }
+
+    private void putBlockRecipe(JsonValue out, Block block){
+        JsonValue inputs = arr();
+        addRecipeInputs(inputs, block.nonOptionalConsumers, false);
+        addRecipeInputs(inputs, block.optionalConsumers, true);
+        JsonValue outputs = arr();
+        JsonValue recipe = obj();
+
+        if(block instanceof GenericCrafter crafter){
+            if(crafter.craftTime > 0f){
+                put(recipe, "craftTimeTicks", num(round3(crafter.craftTime)));
+                put(recipe, "craftTimeSeconds", num(round3(crafter.craftTime / 60f)));
+            }
+            addItemOutputs(outputs, crafter.outputItems, crafter.outputItem);
+            addLiquidOutputs(outputs, crafter.outputLiquids, crafter.outputLiquid);
+        }else if(block instanceof ConsumeGenerator generator){
+            if(generator.itemDuration > 0f){
+                put(recipe, "fuelDurationTicks", num(round3(generator.itemDuration)));
+                put(recipe, "fuelDurationSeconds", num(round3(generator.itemDuration / 60f)));
+            }
+            if(generator.outputLiquid != null && generator.outputLiquid.liquid != null){
+                addLiquidOutputs(outputs, null, generator.outputLiquid);
+            }
+            putFuels(out, generator);
+        }
+
+        if(inputs.child != null) put(recipe, "inputs", inputs);
+        if(outputs.child != null) put(recipe, "outputs", outputs);
+        if(recipe.child != null) put(out, "recipe", recipe);
+    }
+
+    private void putFuels(JsonValue out, ConsumeGenerator generator){
+        if(generator.filterItem == null || generator.filterItem.filter == null) return;
+        JsonValue fuels = arr();
+        int count = 0;
+        for(Item item : Vars.content.items()){
+            if(item != null && generator.filterItem.filter.get(item)){
+                fuels.addChild(str(item.name));
+                count++;
+                if(count >= 64) break;
+            }
+        }
+        if(count > 0){
+            put(out, "fuels", fuels);
+            if(count >= 64) put(out, "fuelsTruncated", bool(true));
+        }
+    }
+
+    private void putBlockAmmo(JsonValue out, Block block){
+        if(!(block instanceof Turret turret)) return;
+        JsonValue turretJson = obj();
+        if(turret.maxAmmo > 0) put(turretJson, "maxAmmo", num((long)turret.maxAmmo));
+        if(turret.ammoPerShot > 0) put(turretJson, "ammoPerShot", num((long)turret.ammoPerShot));
+        if(turret.reload > 0f){
+            put(turretJson, "reloadTicks", num(round3(turret.reload)));
+            put(turretJson, "reloadSeconds", num(round3(turret.reload / 60f)));
+        }
+        put(turretJson, "targetAir", bool(turret.targetAir));
+        put(turretJson, "targetGround", bool(turret.targetGround));
+
+        JsonValue ammo = arr();
+        if(block instanceof ItemTurret itemTurret && itemTurret.ammoTypes != null){
+            for(var entry : itemTurret.ammoTypes.entries()){
+                if(entry == null || entry.key == null || entry.value == null) continue;
+                JsonValue item = obj();
+                put(item, "item", str(entry.key.name));
+                putBulletStats(item, entry.value);
+                ammo.addChild(item);
+            }
+        }else if(block instanceof LiquidTurret liquidTurret && liquidTurret.ammoTypes != null){
+            for(var entry : liquidTurret.ammoTypes.entries()){
+                if(entry == null || entry.key == null || entry.value == null) continue;
+                JsonValue liquid = obj();
+                put(liquid, "liquid", str(entry.key.name));
+                putBulletStats(liquid, entry.value);
+                ammo.addChild(liquid);
+            }
+        }
+        if(ammo.child != null) put(turretJson, "ammo", ammo);
+        put(out, "turret", turretJson);
+    }
+
+    private void putBulletStats(JsonValue out, BulletType bullet){
+        put(out, "ammoMultiplier", num(round3(bullet.ammoMultiplier)));
+        put(out, "damage", num(round3(bullet.damage)));
+        if(bullet.rangeChange != 0f) put(out, "rangeChange", num(round3(bullet.rangeChange)));
+        if(bullet.reloadMultiplier != 1f) put(out, "reloadMultiplier", num(round3(bullet.reloadMultiplier)));
+    }
+
+    private void putDrillDetails(JsonValue out, Block block){
+        if(!(block instanceof Drill drill)) return;
+        JsonValue drillJson = obj();
+        put(drillJson, "tier", num((long)drill.tier));
+        if(drill.drillTime > 0f){
+            put(drillJson, "drillTimeTicks", num(round3(drill.drillTime)));
+            put(drillJson, "drillTimeSeconds", num(round3(drill.drillTime / 60f)));
+        }
+        if(drill.hardnessDrillMultiplier > 0f) put(drillJson, "hardnessDrillMultiplier", num(round3(drill.hardnessDrillMultiplier)));
+        if(drill.liquidBoostIntensity > 1f) put(drillJson, "liquidBoostIntensity", num(round3(drill.liquidBoostIntensity)));
+        put(out, "drill", drillJson);
+    }
+
+    private void putRepairDetails(JsonValue out, Block block){
+        if(!(block instanceof MendProjector mender)) return;
+        JsonValue repair = obj();
+        put(repair, "healPercent", num(round3(mender.healPercent)));
+        put(repair, "reloadTicks", num(round3(mender.reload)));
+        put(repair, "reloadSeconds", num(round3(mender.reload / 60f)));
+        put(repair, "phaseBoost", num(round3(mender.phaseBoost)));
+        put(repair, "phaseRangeBoost", num(round3(mender.phaseRangeBoost)));
+        put(out, "repair", repair);
     }
 
     private String tilesJson(String query){

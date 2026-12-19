@@ -2,6 +2,10 @@
 
 ## 0.1.3 — 2026-12-19
 
+- Added `md_block(name? | tx,ty)` tool for block/building definition details from
+  `/block`: localized name/description, cost, power use/production per second, recipe,
+  fuels, turret ammo/range, size, drill and repair fields (e.g. mender 18/s,
+  combustion-generator 60/s, laser-drill 66/s).
 - `md_view` gains `detailed:true`, requesting `/state?detailed=1`: per-building items/liquids/
   power/runtime status/missing inputs and turret shooting/ammo, plus top-level `powerGrids`.
   Detailed mode keeps up to 64 buildings (units/enemies remain capped at 24 unless `full:true`);
