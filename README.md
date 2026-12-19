@@ -133,7 +133,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 | `md_view` | `full?: boolean` | 读当前局面：波次、核心血量、资源、玩家单位、己方单位、敌人、附近建筑。默认列表截断到 24 条；`full=true` 返回完整列表 |
 | `md_act` | `action` + 动作参数 | 执行一个动作，返回动作结果和最新局面 |
 | `md_wait` | `seconds?: 1–20`（默认 8）、`until?: string`（默认 `any`） | 等下一个游戏事件；`until` 可用 `wave` / `game_over` / `world_load` / `core_low` / `player_dead` / `state` / `move_arrived` / `target_lost` |
-| `md_tiles` | `cx?`、`cy?`、`r?: 1–16` | 读地图局部地块（方块、地面、矿物/覆盖、队伍、建筑血量）；省略中心则用玩家所在格 |
+| `md_tiles` | `cx?`、`cy?`、`r?: 1–16` | 读地图局部地块（`block`/`floor`/`overlay`/`ore`、队伍、建筑血量与 `rotation`）；省略中心则用玩家所在格 |
 | `md_map` | `cx?`、`cy?`、`r?`、`scale?: 1–8` | 返回整张地图/局部 PNG 缩略图；有坐标刻度、分矿种图例，核心/玩家/敌人/建筑/施工中/各矿种上色 |
 | `md_maps` | 无 | 列出可用地图及可用模式 |
 | `md_diag` | 无 | 连接诊断：扫描到的桥接端口、`/health`、当前配置 |
@@ -148,7 +148,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 | `stop` | 无 | 停止移动、开火、采矿，释放输入锁；不会清空或暂停 `unit.plans` |
 | `shoot` | `target`（敌方单位 id）或 `x`,`y`/`tx`,`ty`；`on?: boolean` | 瞄准并开火；`faceTarget` 单位会转向目标；目标须在武器射程内才会掉血；无武器单位会直接报错；`on:false` 只停火。目标是己方单位会被拒绝 |
 | `mine` | `tx`,`ty` | 让玩家单位开采该地块；不可采时会返回原因 |
-| `place` | `block`,`tx`,`ty`；`rotation?: 0–3`；`instant?: boolean` | 放置方块；只接受玩家建造栏中的合法方块（拒绝 `build1`、`air` 等内部方块；战役需科技树已解锁）。`instant:true` 跳过施工；非 instant 会加入玩家单位建造队列，目标必须在建造范围内，否则返回错误 |
+| `place` | `block`,`tx`,`ty`；`rotation?: 0–3`（0右/1上/2左/3下）；`instant?: boolean` | 放置方块；只接受玩家建造栏中的合法方块（拒绝 `build1`、`air` 等内部方块；战役需科技树已解锁）。`instant:true` 跳过施工；非 instant 会加入玩家单位建造队列，目标必须在建造范围内，否则返回错误 |
 | `break` | `tx`,`ty`；`instant?: boolean` | 拆除方块；`instant:true` 直接完成 |
 | `pause_build` | 可选 `id` 或 `tx`,`ty` | 暂停指定建造计划；省略 id/tx/ty 则暂停全部建造计划。计划移出 `unit.plans` 并暂存，半成品保留 |
 | `resume_build` | `id` 或 `tx`,`ty` | 恢复指定半成品，重新加入 `unit.plans` 最前；单位必须在建造范围内 |

@@ -69,7 +69,7 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 | GET | `/events?since=<seq>` | 最近事件（保留最近 400 条） |
 | POST | `/act` | 执行一个动作 |
 | GET | `/maps` | 地图列表及可用模式 |
-| GET | `/tiles?cx=&cy=&r=` | 局部地块，`r` 最大 16 |
+| GET | `/tiles?cx=&cy=&r=` | 局部地块，`r` 最大 16；返回 `block`/`floor`/`overlay`/`ore`/`team`，有建筑时带 `rotation` |
 | GET | `/map.png?cx=&cy=&r=&scale=` | 整张地图/局部 PNG 缩略图；`r` 半径（地块），`scale` 1–8 像素/格，默认全图 4px/格；带坐标刻度和图例 |
 
 `/act` 请求体是 JSON，例如：

@@ -1229,8 +1229,11 @@ public class BridgeServer{
                     put(t, "block", str(shownBlock != null ? shownBlock.name : "air"));
                     put(t, "floor", str(tile.floor() != null ? tile.floor().name : "?"));
                     put(t, "overlay", str(tile.overlay() != null ? tile.overlay().name : "?"));
+                    Item ore = MapRenderer.oreAt(tile);
+                    put(t, "ore", ore != null ? str(ore.name) : nil());
                     put(t, "team", str(tile.team() != null ? tile.team().name : "?"));
                     if(tile.build != null){
+                        put(t, "rotation", num((long)tile.build.rotation));
                         put(t, "health", num(tile.build.health));
                         put(t, "maxHealth", num(tile.build.maxHealth));
                     }

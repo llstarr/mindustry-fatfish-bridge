@@ -43,6 +43,8 @@
 - 早期建筑成本：传送带 铜 1；路由器/交叉器 铜 3；铜墙 铜 6；大铜墙 铜 24（2×2）；机械钻 铜 12；气动钻 铜 18 + 石墨 10；石墨压机 铜 75 + 铅 30；硅冶炼厂 铜 30 + 铅 25；燃烧发电机 铜 25 + 铅 15；电力节点 铜 2 + 铅 6；`duo` 铜 35；`scatter` 铜 85 + 铅 45；`salvo` 铜 100 + 石墨 80 + 钛 50；`mender` 铅 30 + 铜 25（需电）。
 - 炮台必须供弹：`duo` 弹药为铜/石墨/硅，`scatter` 为废料/铅/`metaglass`，`salvo` 为铜/石墨/`pyratite`；用传送带把弹药送进炮台，不要只造炮台不管弹药。
 - 硅必须先有电：燃烧发电机（烧煤/可燃物）→ 电力节点 → 硅冶炼厂；煤用传送带送进发电机。
+- 核心只接收物品，**不会自动把物品吐到传送带**；从核心取料要放 `unloader`（钛 25 + 硅 30，紧贴核心边缘，再让传送带朝外），或直接用钻头/工厂供弹。钻头会把产出送到相邻传送带，钻头自身朝向不影响出货。
+- 传送带 `rotation` 是输出方向：**0=右，1=上，2=左，3=下**；地块坐标 `ty` 增大是向上（北）。铺煤/铜到核心时先确认箭头朝向。
 - 科技：Triad、沙盒等非战役图按建造栏解锁；**战役**用 `md_act research name=<id>` 按科技树研究（需要核心材料和前置节点/区块目标，有些还要先研究依赖项），成功后解锁。材料要一次备齐剩余需求；不足时回执 `missing` 会列出缺项，`state.research` 会列当前可研究和已解锁节点。已解锁后才能 `place`。非战役的 `research` 会返回“不需要研究”。
 
 ### 开局顺序（先保核心）
@@ -67,7 +69,7 @@
 - 放方块前先用 `md_view` / `md_tiles` 看资源和地形；`place` 会被游戏规则拒绝（已有建筑、地形、核心范围、单位阻挡等），回执会写原因。非 instant 的 `place` 会把方块加入玩家单位的建造队列，目标必须在该单位的建造范围内；超出范围会失败，先用 `move` 靠近再重试。
 - `md_view` 的 `state.buildPlans` 列出所有未完成计划：`id`、`block`、`tx/ty`、`rotation`、`state`（queued/building/paused/orphaned）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`，有半成品时带 `health/maxHealth`。`missing` 是 `[{item,need,have}]`，表示按当前进度估算还缺哪些核心材料；`waiting:true` 表示有缺料（或无核心）；计划会保留等待，不要以为它坏了。`state` 为 paused/orphaned 且 `resumable:true` 的计划可用 `resume_build` 恢复。卡住的计划可用 `cancel_build` 清理。
 - `md_map` 返回 PNG 图片（默认全图 4 像素/格），图内有坐标刻度、分矿种图例；铜橙、铅紫、煤浅灰、砂浅黄、钛青、废料黄绿、钍粉，建筑按队伍色、核心金、玩家白/青、敌人红。需要局部时传 `r`（半径）和 `cx,cy`，或 `scale` 1–8。`md_tiles` 仍适合读精确地块数据。
-- `state.oreSummary` 给出每种矿**最近一片**的范围/距离：`items[].item`、`nearestX/nearestY`、`distance`、`x1/y1/x2/y2`、`tiles`、`patchCount`；`centerX/centerY/centerSource` 是玩家/核心位置。找矿优先用这个，再去 `md_tiles` 确认；`md_map` 用来直观核对地形和矿色。
+- `state.oreSummary` 给出每种矿**最近一片**的范围/距离：`items[].item`、`nearestX/nearestY`、`distance`、`x1/y1/x2/y2`、`tiles`、`patchCount`；`centerX/centerY/centerSource` 是玩家/核心位置。找矿优先用这个，再去 `md_tiles` 确认；`md_tiles` 的矿在 `ore` 字段（也常出现在 `floor`/`overlay` 的 `itemDrop`，`block` 往往是 `air`），建筑方向看 `rotation`。`md_map` 用来直观核对地形和矿色。
 - `pause_build` 暂停后单位可以去 `move`/`shoot`/`mine`；`stop` 只停移动/开火/采矿，不会清掉或暂停 `unit.plans` 里的建造计划（要暂停建造用 `pause_build`）。
 - `new_game` 会覆盖当前局；除非主人明确让你开新局，否则不要调用，尤其不要在主人正在玩的时候调用。
 - 只操作本地单机/主机游戏；不要在多人服务器里用这些动作干扰别人。

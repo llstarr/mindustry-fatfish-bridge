@@ -22,6 +22,15 @@ validation, plan-display, and shoot fixes from the previous local commit.
   nodes (names, type, remaining cost, missing, ready) plus counts; non-campaign maps report
   `allUnlocked:true`.
 
+### Added (tile diagnostics and movement notes)
+
+- `/tiles` now returns an explicit `ore` item id for floor/overlay deposits (the type is a
+  floor/overlay, so `block` is usually still `air`) and `rotation` for tiles with buildings.
+- Documented and verified `place` rotation mapping: 0=right, 1=up, 2=left, 3=down
+  (`ty` increases north/up). Also documented that cores accept items but do not push them
+  into conveyors; use an unloader or a drill/factory feed. Triad's ore layout is regenerated
+  by default ore filters on load, so use live `state.oreSummary`, not hardcoded coordinates.
+
 ### Added (ore readability)
 
 - `/map.png` now uses distinct per-ore colors (copper orange, lead violet, coal light gray,

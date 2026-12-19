@@ -57,7 +57,7 @@ Windows 的 Program Files 目录可能需要管理员权限；没有权限时可
 | `md_view` | `full?: boolean` | 读局面；默认列表截断到 24 条，`full=true` 取完整列表 |
 | `md_act` | `action` + 参数 | 执行一个动作，返回动作结果与最新局面 |
 | `md_wait` | `seconds?: 1–20`、`until?: string` | 等一个游戏事件；`until` 可为 `wave`/`game_over`/`world_load`/`core_low`/`player_dead`/`state`/`move_arrived`/`target_lost`/`any` |
-| `md_tiles` | `cx?`、`cy?`、`r?: 1–16` | 读局部地块 |
+| `md_tiles` | `cx?`、`cy?`、`r?: 1–16` | 读局部地块；含 `ore` 字段和建筑 `rotation` |
 | `md_map` | `cx?`、`cy?`、`r?`、`scale?: 1–8` | 返回当前地图的 PNG 缩略图；有坐标刻度和分矿种图例；默认全图 4px/格 |
 | `md_maps` | 无 | 列出地图与模式 |
 | `md_diag` | 无 | 连接诊断（端口、`/health`、配置） |
@@ -70,7 +70,7 @@ Windows 的 Program Files 目录可能需要管理员权限；没有权限时可
 | `stop` | 无 | 停止移动/开火/采矿并释放输入锁；不会清空或暂停建造计划 |
 | `shoot` | `target`（敌方单位 id）或 `x`,`y`/`tx`,`ty`；`on?: boolean` | 瞄准并开火；无武器单位会报错；`on:false` 停火 |
 | `mine` | `tx`,`ty` | 开采地块 |
-| `place` | `block`,`tx`,`ty`；`rotation?: 0–3`；`instant?: boolean` | 放置方块；非 instant 进入 `unit.plans` 队列；`instant` 跳过施工 |
+| `place` | `block`,`tx`,`ty`；`rotation?: 0–3`（0右/1上/2左/3下）；`instant?: boolean` | 放置方块；非 instant 进入 `unit.plans` 队列；`instant` 跳过施工 |
 | `break` | `tx`,`ty`；`instant?: boolean` | 拆除方块 |
 | `pause_build` | 可选 `id` 或 `tx`,`ty` | 暂停指定计划；省略 id/tx/ty 则暂停全部计划（移出 `unit.plans`，半成品保留） |
 | `resume_build` | `id` 或 `tx`,`ty` | 恢复指定半成品；需要单位在建造范围内；恢复的计划放到队列最前 |
