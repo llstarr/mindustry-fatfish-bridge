@@ -31,6 +31,8 @@ import mindustry.gen.Unit;
 import mindustry.maps.Map;
 import mindustry.type.Item;
 import mindustry.type.ItemStack;
+import mindustry.type.Liquid;
+import mindustry.type.LiquidStack;
 import mindustry.type.Planet;
 import mindustry.type.UnitType;
 import mindustry.world.Block;
@@ -38,7 +40,23 @@ import mindustry.world.Build;
 import mindustry.world.Tile;
 import mindustry.world.blocks.ConstructBlock;
 import mindustry.world.blocks.ConstructBlock.ConstructBuild;
+import mindustry.world.blocks.defense.turrets.ItemTurret;
+import mindustry.world.blocks.defense.turrets.ItemTurret.ItemEntry;
+import mindustry.world.blocks.defense.turrets.ItemTurret.ItemTurretBuild;
+import mindustry.world.blocks.defense.turrets.Turret;
+import mindustry.world.blocks.defense.turrets.Turret.TurretBuild;
+import mindustry.world.blocks.power.PowerGenerator;
+import mindustry.world.blocks.power.PowerGraph;
 import mindustry.world.blocks.storage.CoreBlock.CoreBuild;
+import mindustry.world.consumers.Consume;
+import mindustry.world.consumers.ConsumeItemExplode;
+import mindustry.world.consumers.ConsumeItemFilter;
+import mindustry.world.consumers.ConsumeItemFlammable;
+import mindustry.world.consumers.ConsumeItems;
+import mindustry.world.consumers.ConsumeLiquid;
+import mindustry.world.consumers.ConsumeLiquids;
+import mindustry.world.consumers.ConsumePower;
+import mindustry.world.meta.BlockStatus;
 import mindustry.world.modules.ItemModule;
 
 import java.io.IOException;
@@ -57,6 +75,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -166,7 +185,10 @@ public class BridgeServer{
 
     private void register(HttpServer server){
         server.createContext("/health", exchange -> respond(exchange, () -> onMain(this::healthJson, STATE_TIMEOUT_MS)));
-        server.createContext("/state", exchange -> respond(exchange, () -> onMain(this::snapshotJson, STATE_TIMEOUT_MS)));
+        server.createContext("/state", exchange -> {
+            String query = queryOf(exchange);
+            respond(exchange, () -> onMain(() -> snapshotJson(query), STATE_TIMEOUT_MS));
+        });
         server.createContext("/events", exchange -> respond(exchange, () -> eventsJson(queryOf(exchange))));
         server.createContext("/act", this::handleAct);
         server.createContext("/maps", exchange -> respond(exchange, () -> onMain(this::mapsJson, STATE_TIMEOUT_MS)));
@@ -511,11 +533,17 @@ public class BridgeServer{
         return json(root);
     }
 
-    private String snapshotJson(){
-        return json(snapshot());
+    private String snapshotJson(String query){
+        String detailed = queryParam(query, "detailed");
+        boolean includeDetails = detailed != null && (detailed.equals("1") || detailed.equalsIgnoreCase("true"));
+        return json(snapshot(includeDetails));
     }
 
     private JsonValue snapshot(){
+        return snapshot(false);
+    }
+
+    private JsonValue snapshot(boolean detailed){
         JsonValue root = obj();
         put(root, "service", str(SERVICE));
         put(root, "version", str(VERSION));
@@ -587,6 +615,7 @@ public class BridgeServer{
             put(coreJson, "maxHealth", num(primaryCore.maxHealth));
             put(coreJson, "items", itemsJson(primaryCore.items));
             put(coreJson, "itemTotal", num(primaryCore.items != null ? (long)primaryCore.items.total() : 0L));
+            put(coreJson, "itemCapacity", num((long)primaryCore.block.itemCapacity));
             put(root, "core", coreJson);
         }else{
             put(root, "core", nil());
@@ -680,8 +709,10 @@ public class BridgeServer{
                 put(b, "tx", num((long)building.tileX()));
                 put(b, "ty", num((long)building.tileY()));
                 put(b, "rotation", num((long)building.rotation));
+                put(b, "rotatable", bool(shownBlock != null && shownBlock.rotate));
                 put(b, "health", num(building.health));
                 put(b, "maxHealth", num(building.maxHealth));
+                if(detailed) putBuildingDetail(b, building);
                 buildings.addChild(b);
                 buildingListed++;
             }
@@ -689,12 +720,172 @@ public class BridgeServer{
         put(root, "buildings", buildings);
         put(root, "buildingCount", num(buildingCount));
         put(root, "nearbyRadius", num(NEARBY_RADIUS));
+        if(detailed) putPowerGrids(root, data);
 
         putBuildPlans(root, team, data);
         putResearch(root, team);
         putOreSummary(root, team);
 
         return root;
+    }
+
+    private static double round3(float value){
+        if(!Float.isFinite(value)) return 0.0;
+        return Math.round(value * 1000.0) / 1000.0;
+    }
+
+    private void putBuildingDetail(JsonValue out, Building building){
+        Block block = building.block;
+        if(block == null) return;
+
+        put(out, "enabled", bool(building.enabled));
+        BlockStatus status = building.status();
+        put(out, "status", str(status != null ? status.name() : "?"));
+        put(out, "efficiency", num(round3(building.efficiency)));
+        boolean working = building.enabled && (building.getPowerProduction() > 0.0001f
+            || (building.efficiency > 0.0001f && building.productionValid()));
+        put(out, "working", bool(working));
+        float warmup = building.warmup();
+        if(warmup > 0.001f) put(out, "warmup", num(round3(warmup)));
+        float progress = building.progress();
+        if(progress > 0.001f) put(out, "progress", num(round3(progress)));
+
+        if(building.items != null && building.items.total() > 0){
+            JsonValue items = obj();
+            for(Item item : Vars.content.items()){
+                int amount = building.items.get(item);
+                if(amount > 0) put(items, item.name, num((long)amount));
+            }
+            put(out, "items", items);
+            put(out, "itemTotal", num((long)building.items.total()));
+            if(block.itemCapacity > 0) put(out, "itemCapacity", num((long)block.itemCapacity));
+        }
+
+        if(building.liquids != null){
+            JsonValue liquids = obj();
+            float total = 0f;
+            for(Liquid liquid : Vars.content.liquids()){
+                float amount = building.liquids.get(liquid);
+                if(amount > 0.0001f){
+                    put(liquids, liquid.name, num(round3(amount)));
+                    total += amount;
+                }
+            }
+            if(total > 0.0001f){
+                put(out, "liquids", liquids);
+                put(out, "liquidTotal", num(round3(total)));
+                if(block.liquidCapacity > 0) put(out, "liquidCapacity", num(round3(block.liquidCapacity)));
+            }
+        }
+
+        if(building instanceof TurretBuild turret){
+            put(out, "shooting", bool(turret.isShooting));
+            if(turret instanceof ItemTurretBuild itemTurret){
+                put(out, "ammoTotal", num((long)itemTurret.totalAmmo));
+                if(block instanceof Turret turretBlock) put(out, "maxAmmo", num((long)turretBlock.maxAmmo));
+                if(itemTurret.ammo != null && itemTurret.ammo.size > 0){
+                    JsonValue ammo = obj();
+                    for(Turret.AmmoEntry entry : itemTurret.ammo){
+                        if(entry instanceof ItemEntry itemEntry && itemEntry.item != null){
+                            put(ammo, itemEntry.item.name, num((long)itemEntry.amount));
+                        }
+                    }
+                    put(out, "ammo", ammo);
+                }
+            }
+        }
+
+        if(building.power != null){
+            JsonValue power = obj();
+            put(power, "status", num(round3(building.power.status)));
+            if(building.power.graph != null) put(power, "grid", num((long)building.power.graph.getID()));
+            float production = building.getPowerProduction();
+            if(block instanceof PowerGenerator generator){
+                put(power, "production", num(round3(production)));
+                put(power, "maxProduction", num(round3(generator.powerProduction)));
+            }else if(production > 0.0001f){
+                put(power, "production", num(round3(production)));
+            }
+            if(block.consPower != null && block.consPower.buffered){
+                JsonValue storage = obj();
+                float capacity = block.consPower.capacity;
+                put(storage, "stored", num(round3(building.power.status * capacity)));
+                put(storage, "capacity", num(round3(capacity)));
+                put(power, "storage", storage);
+            }
+            put(out, "power", power);
+        }
+
+        Set<String> missing = new LinkedHashSet<>();
+        collectMissing(building, missing);
+        if(!missing.isEmpty()){
+            JsonValue arr = arr();
+            for(String item : missing) arr.addChild(str(item));
+            put(out, "missing", arr);
+        }
+    }
+
+    private void collectMissing(Building building, Set<String> missing){
+        if(building == null || building.block == null) return;
+        Consume[] consumers = building.block.nonOptionalConsumers;
+        if(consumers != null){
+            for(Consume consumer : consumers){
+                if(consumer == null) continue;
+                if(consumer instanceof ConsumeItems consumeItems){
+                    if(consumeItems.items != null){
+                        for(ItemStack stack : consumeItems.items){
+                            if(building.items == null || building.items.get(stack.item) <= 0) missing.add(stack.item.name);
+                        }
+                    }
+                }else if(consumer instanceof ConsumeLiquids consumeLiquids){
+                    if(consumeLiquids.liquids != null){
+                        for(LiquidStack stack : consumeLiquids.liquids){
+                            if(building.liquids == null || building.liquids.get(stack.liquid) <= 0) missing.add(stack.liquid.name);
+                        }
+                    }
+                }else if(consumer instanceof ConsumeLiquid consumeLiquid){
+                    if(building.liquids == null || building.liquids.get(consumeLiquid.liquid) <= 0) missing.add(consumeLiquid.liquid.name);
+                }else if(consumer instanceof ConsumePower consumePower){
+                    if(!consumePower.buffered && building.power != null && building.power.status < 0.99f) missing.add("power");
+                }else if(consumer instanceof ConsumeItemFlammable){
+                    if(consumer.efficiency(building) <= 0.0001f) missing.add("fuel");
+                }else if(consumer instanceof ConsumeItemExplode){
+                    if(consumer.efficiency(building) <= 0.0001f) missing.add("explosive");
+                }else if(consumer instanceof ConsumeItemFilter){
+                    if(!(building instanceof ItemTurretBuild) && consumer.efficiency(building) <= 0.0001f) missing.add("item");
+                }
+            }
+        }
+        if(building instanceof ItemTurretBuild itemTurret && itemTurret.totalAmmo == 0){
+            missing.add("ammo");
+        }
+    }
+
+    private void putPowerGrids(JsonValue root, TeamData data){
+        if(data == null || data.buildings == null) return;
+        java.util.Map<Integer, PowerGraph> graphs = new LinkedHashMap<>();
+        for(Building building : data.buildings){
+            if(building != null && building.power != null && building.power.graph != null){
+                graphs.putIfAbsent(building.power.graph.getID(), building.power.graph);
+            }
+        }
+        if(graphs.isEmpty()) return;
+        JsonValue arr = arr();
+        for(PowerGraph graph : graphs.values()){
+            JsonValue out = obj();
+            put(out, "id", num((long)graph.getID()));
+            put(out, "produced", num(round3(graph.getLastScaledPowerIn())));
+            put(out, "needed", num(round3(graph.getLastScaledPowerOut())));
+            put(out, "balance", num(round3(graph.getPowerBalance())));
+            put(out, "satisfaction", num(round3(graph.getSatisfaction())));
+            put(out, "stored", num(round3(graph.getLastPowerStored())));
+            put(out, "capacity", num(round3(graph.getLastCapacity())));
+            put(out, "producers", num((long)(graph.producers != null ? graph.producers.size : 0)));
+            put(out, "consumers", num((long)(graph.consumers != null ? graph.consumers.size : 0)));
+            put(out, "batteries", num((long)(graph.batteries != null ? graph.batteries.size : 0)));
+            arr.addChild(out);
+        }
+        put(root, "powerGrids", arr);
     }
 
     private void putBuildPlans(JsonValue root, Team team, TeamData data){
@@ -1028,6 +1219,7 @@ public class BridgeServer{
         put(out, "tx", num((long)plan.x));
         put(out, "ty", num((long)plan.y));
         put(out, "rotation", num((long)plan.rotation));
+        put(out, "rotatable", bool(plan.block != null && plan.block.rotate));
         put(out, "state", str(stateName));
         put(out, "paused", bool(paused));
         put(out, "inQueue", bool(inQueue));
@@ -1227,6 +1419,7 @@ public class BridgeServer{
                         put(t, "progress", num(cb.progress));
                     }
                     put(t, "block", str(shownBlock != null ? shownBlock.name : "air"));
+                    put(t, "rotatable", bool(shownBlock != null && shownBlock.rotate));
                     put(t, "floor", str(tile.floor() != null ? tile.floor().name : "?"));
                     put(t, "overlay", str(tile.overlay() != null ? tile.overlay().name : "?"));
                     Item ore = MapRenderer.oreAt(tile);
@@ -1701,7 +1894,7 @@ public class BridgeServer{
                 return false;
             }
             pausedBuilds.remove(buildPlanId(tilePos[0], tilePos[1]));
-            Call.constructFinish(tile, block, unit, (byte)rotation, team, null);
+            Call.constructFinish(tile, block, unit, (byte)block.planRotation(rotation), team, null);
             put(result, "message", str("已瞬间放置 " + block.name + " 于 (" + tilePos[0] + ", " + tilePos[1] + ")"));
         }else{
             if(!unit.canBuild()){
@@ -2048,19 +2241,42 @@ public class BridgeServer{
             fail(result, "这个地块现在不能拆除");
             return false;
         }
-        pausedBuilds.remove(buildPlanId(tilePos[0], tilePos[1]));
         boolean instant = args.getBoolean("instant", false);
         Tile tile = Vars.world.tile(tilePos[0], tilePos[1]);
+        if(tile == null){
+            fail(result, "地块不存在");
+            return false;
+        }
+        Tile target = tile.build != null ? tile.build.tile : tile;
+        if(target == null){
+            fail(result, "找不到可拆除的目标");
+            return false;
+        }
+        pausedBuilds.remove(buildPlanId(tilePos[0], tilePos[1]));
+        pausedBuilds.remove(buildPlanId(target.x, target.y));
         if(instant){
-            if(tile == null || tile.block() == null){
-                fail(result, "地块不存在");
-                return false;
-            }
-            Call.deconstructFinish(tile, tile.block(), unit);
+            Call.deconstructFinish(target, target.block(), unit);
             put(result, "message", str("已瞬间拆除 (" + tilePos[0] + ", " + tilePos[1] + ")"));
         }else{
-            Call.beginBreak(unit, team, tilePos[0], tilePos[1]);
-            put(result, "message", str("已开始拆除 (" + tilePos[0] + ", " + tilePos[1] + ")"));
+            if(!unit.canBuild()){
+                fail(result, "当前玩家单位不能建造（不是建造单位或建造速度为 0）");
+                return false;
+            }
+            BuildPlan plan = new BuildPlan(target.x, target.y);
+            if(!unit.within(plan, buildRangeFor(unit))){
+                fail(result, "目标超出玩家单位的建造范围（buildRange=" + Math.round(unit.type.buildRange) + "）。请先用 move 靠近，再 break。");
+                return false;
+            }
+            clearCommandsOnMain();
+            unit.addBuild(plan);
+            unit.updateBuilding(true);
+            try{
+                if(Vars.control != null && Vars.control.input != null){
+                    Vars.control.input.isBuilding = true;
+                }
+            }catch(Throwable ignored){
+            }
+            put(result, "message", str("已把拆除 " + target.block().name + " 加入拆除队列，位置 (" + target.x + ", " + target.y + ")。单位会在范围内开始拆除。"));
         }
         return true;
     }

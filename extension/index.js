@@ -173,15 +173,21 @@ function hostEventType(type) {
   return `mindustry.${type}`
 }
 
-function compactState(raw, full = false) {
+function compactState(raw, full = false, detailed = false) {
   if (!raw || typeof raw !== 'object') return raw
   const state = { ...raw }
   const limit = full ? Number.MAX_SAFE_INTEGER : 24
   for (const key of ['units', 'enemies', 'buildings']) {
-    if (Array.isArray(state[key])) state[key] = state[key].slice(0, limit)
+    if (!Array.isArray(state[key])) continue
+    const listLimit = key === 'buildings' && detailed && !full ? 64 : limit
+    state[key] = state[key].slice(0, listLimit)
   }
   if (Array.isArray(state.cores)) state.cores = state.cores.slice(0, full ? Number.MAX_SAFE_INTEGER : 8)
-  if (!full) state.note = '列表已截断（units/enemies/buildings 最多 24 条）；需要完整列表用 md_view full=true'
+  if (!full) {
+    state.note = detailed
+      ? 'units/enemies 最多 24；detailed 模式 buildings 最多 64（其他列表截断）；需要完整列表用 full=true'
+      : '列表已截断（units/enemies/buildings 最多 24 条）；需要完整列表用 md_view full=true'
+  }
   return state
 }
 
@@ -296,8 +302,8 @@ function create(ctx) {
     return lastHealth
   }
 
-  async function fetchState() {
-    const state = await request('/state')
+  async function fetchState(detailed = false) {
+    const state = await request(`/state${detailed ? '?detailed=1' : ''}`)
     lastState = state
     return state
   }
@@ -463,19 +469,20 @@ function create(ctx) {
   const tools = [
     {
       name: `${TOOL_PREFIX}view`,
-      description: '读当前 Mindustry 局面：波次、核心血量、资源、玩家单位、己方单位、敌人、附近建筑、未完成建造计划 buildPlans（含暂停和半成品）、科技 research（可研究/已解锁）以及 oreSummary（各种矿最近一片的范围/距离）。默认截断单位/敌人/建筑列表；要完整列表传 full=true。',
+      description: '读当前 Mindustry 局面：波次、核心血量、资源、玩家单位、己方单位、敌人、附近建筑、未完成建造计划 buildPlans（含暂停和半成品）、科技 research（可研究/已解锁）以及 oreSummary（各种矿最近一片的范围/距离）。默认截断单位/敌人/建筑列表；要完整列表传 full=true。detailed=true 时附近每个建筑额外带 items/liquids/power/运行状态/缺料，体积会变大。',
       parameters: {
         type: 'object',
         properties: {
           full: { type: 'boolean', description: '返回完整的单位/敌人/建筑列表' },
+          detailed: { type: 'boolean', description: '返回附近建筑的内容物（items/liquids）、电网/电量、enabled/working/status/efficiency/progress/缺料/炮台开火与弹药' },
         },
         additionalProperties: false,
       },
       tags: ['read', 'snapshot'],
       barrierAfter: true,
       handler: async (args) => {
-        const raw = await fetchState()
-        return fit({ state: compactState(raw, args.full === true) })
+        const raw = await fetchState(args.detailed === true)
+        return fit({ state: compactState(raw, args.full === true, args.detailed === true) })
       },
     },
     {

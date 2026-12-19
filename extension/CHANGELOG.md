@@ -2,6 +2,16 @@
 
 ## 0.1.3 — 2026-12-19
 
+- `md_view` gains `detailed:true`, requesting `/state?detailed=1`: per-building items/liquids/
+  power/runtime status/missing inputs and turret shooting/ammo, plus top-level `powerGrids`.
+  Detailed mode keeps up to 64 buildings (units/enemies remain capped at 24 unless `full:true`);
+  default remains compact.
+- Fixed bridge non-instant `break` by queueing a real breaking `BuildPlan` (range-checked), so
+  the player unit actually demolishes; `instant:true` still works.
+- Added `rotatable` to buildings/buildPlans/tiles. `pneumatic-drill`, `graphite-press`, and
+  `combustion-generator` are non-rotatable in 160.8 (rotation 0 is correct); rotatable 2×2
+  blocks such as `lancer` preserve the passed rotation. Instant placement now respects
+  `planRotation` too.
 - `md_map` now renders distinct colors for copper/lead/coal/sand/titanium/scrap/thorium
   with per-ore legend entries.
 - `md_view` exposes `state.oreSummary`: nearest patch ranges/distances per ore, with

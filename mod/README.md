@@ -65,11 +65,11 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/health` | 服务、PID、端口、角色、游戏状态、波次、地图、事件游标 |
-| GET | `/state` | 完整局面快照 |
+| GET | `/state` | 完整局面快照；`?detailed=1` 给附近建筑附加 items/liquids/power/运行状态/缺料/弹药详情 |
 | GET | `/events?since=<seq>` | 最近事件（保留最近 400 条） |
 | POST | `/act` | 执行一个动作 |
 | GET | `/maps` | 地图列表及可用模式 |
-| GET | `/tiles?cx=&cy=&r=` | 局部地块，`r` 最大 16；返回 `block`/`floor`/`overlay`/`ore`/`team`，有建筑时带 `rotation` |
+| GET | `/tiles?cx=&cy=&r=` | 局部地块，`r` 最大 16；返回 `block`/`floor`/`overlay`/`ore`/`team`/`rotatable`，有建筑时带 `rotation` |
 | GET | `/map.png?cx=&cy=&r=&scale=` | 整张地图/局部 PNG 缩略图；`r` 半径（地块），`scale` 1–8 像素/格，默认全图 4px/格；带坐标刻度和图例 |
 
 `/act` 请求体是 JSON，例如：
@@ -87,9 +87,11 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 
 `pause_build` 不带 `id`/`tx,ty` 时暂停全部建造计划；带目标时只暂停指定计划。它把 `BuildPlan` 从 `unit.plans` 移出并暂存，世界里的 ConstructBuild 半成品和进度保留。`resume_build` 按 `id`（`build-<tx>-<ty>`）或 `tx,ty` 重新加入队列最前；单位必须在 `buildRange` 内。`cancel_build` 按 `id` 或 `tx,ty` 移除计划；若该格有 ConstructBuild 半成品会直接移除（已投入材料不退回）。`stop` 只停移动/开火/采矿，不清空建造计划；`move`/`shoot`/`mine` 也不会清空已排队计划。材料不足时 BuilderComp 保留计划并等待；state 的 `waiting` 和 `missing` 会标出。
 
-`place` 的 `rotation` 与游戏一致：**0=右、1=上、2=左、3=下**（`ty` 增大为北/上）；`BuildPlan`/`Call.beginPlace` 原样传递。`/tiles` 现在有 `ore` 字段（矿是 floor/overlay，`block` 多为 `air`）和建筑的 `rotation`。核心只接收物品，不会主动向传送带吐料；要从核心取料需要 `unloader`（或直接用钻头/工厂供料）。
+`place` 的 `rotation` 与游戏一致：**0=右、1=上、2=左、3=下**（`ty` 增大为北/上）；`BuildPlan` 按 `block.planRotation` 处理。`/tiles` 现在有 `ore` 字段（矿是 floor/overlay，`block` 多为 `air`）、`rotatable` 和建筑的 `rotation`。不是所有方块都可旋转：`pneumatic-drill`、`graphite-press`、`combustion-generator` 等 `rotate=false`，`rotation` 会锁定为 0（`rotatable:false`）；`conveyor`、`duo`/`lancer`、`conduit` 等才可旋转。2×2 方块的 `tx,ty` 是左下角/锚点格。核心只接收物品，不会主动向传送带吐料；要从核心取料需要 `unloader`（或直接用钻头/工厂供料）。
 
-非 instant 的 `place` 会把 `BuildPlan` 加入玩家单位的建造队列，由 `BuilderComp` 在单位进入建造范围、有核心和资源后调用 `Call.beginPlace` 并施工。目标超出单位 `buildRange` 时会直接失败；`place` 前会停止当前移动/采矿/开火并重新打开建造模式。`instant` 仍直接调用 `Call.constructFinish`。
+非 instant 的 `place` 会把 `BuildPlan` 加入玩家单位的建造队列，由 `BuilderComp` 在单位进入建造范围、有核心和资源后调用 `Call.beginPlace` 并施工。目标超出单位 `buildRange` 时会直接失败；`place` 前会停止当前移动/采矿/开火并重新打开建造模式。`instant` 直接调用 `Call.constructFinish`，但仍使用 `block.planRotation(rotation)`，不会给不可旋转方块伪造朝向。
+
+非 instant 的 `break` 现在把真实拆除 `BuildPlan` 加入 `unit.plans`，由 `BuilderComp` 调用 `Call.beginBreak` 并让单位动手（之前直接 `Call.beginBreak`，单位没有计划，一直不干活）。目标需在 `buildRange` 内；`instant:true` 仍直接完成。
 
 `place` 只接受玩家建造栏中的合法方块：`placeablePlayer`、可见、有分类、适用于当前环境；内部/占位方块（如 `build1`、`build2`、`air`）会被拒绝。战役模式要求 `block.unlockedNowHost()`（科技树已研究），沙盒/自定义游戏按游戏建造菜单的解锁规则处理。
 
@@ -106,10 +108,11 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 - `player`：名字、队伍、`dead`、`unit`（id/type/位置/血量/是否在开火/是否在开采）、`isBuilder`
 - `core` / `resources`：主核心血量与库存（`copper`、`lead` 等）
 - `cores`、`units`、`enemies`、`buildings`：最多 64 条列表（`cores` 16 条）；建筑只列玩家/核心 900 世界单位内的非核心建筑。计划/施工中的 `ConstructBuild` 会在 `buildings` 里显示目标方块的 `block` 名称，并带 `planned: true`、`constructing`/`deconstructing`、`progress`，不把内部 `build1` 当成真建筑；`/tiles` 同样带这些字段
-- `buildPlans`：所有未完成建造计划（最多 64 条）和 `buildPlanCount`。字段：`id`、`block`、`tx`/`ty`、`rotation`、`state`（`queued`/`building`/`paused`/`orphaned`）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`；有半成品时带 `health`/`maxHealth`。`missing` 是 `[{item,need,have}]`，按当前进度估算还缺的核心材料；`waiting:true` 表示有缺料（或无核心）。`orphaned` 是桥接/游戏重启后仍存在、但没有活动 `BuildPlan` 的半成品，可用 `resume_build` 恢复，或用 `cancel_build` 移除
+- `buildPlans`：所有未完成建造计划（最多 64 条）和 `buildPlanCount`。字段：`id`、`block`、`tx`/`ty`、`rotation`/`rotatable`、`state`（`queued`/`building`/`paused`/`orphaned`）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`；有半成品时带 `health`/`maxHealth`。`missing` 是 `[{item,need,have}]`，按当前进度估算还缺的核心材料；`waiting:true` 表示有缺料（或无核心）。`orphaned` 是桥接/游戏重启后仍存在、但没有活动 `BuildPlan` 的半成品，可用 `resume_build` 恢复，或用 `cancel_build` 移除
 - `research`：`campaign`、`planet`、`allUnlocked`；战役中给 `researchable`（`name`、`type`、`cost`、`missing`、`ready`）、`unlocked`、对应计数；各列表最多 64 条
 - `oreSummary`：`centerX`/`centerY`/`centerSource`；`items[]` 按矿种给最近矿片的 `nearestX`/`nearestY`、`distance`、`x1/y1/x2/y2`、`tiles` 和全图 `patchCount`。矿片按同种 floor/overlay `itemDrop` 的 8 邻接连通扫描，忽略被建筑占据的格子。Triad 的矿位随每次加载由默认矿生成滤镜重新分布，应以当前局的这个字段为准
 - `unitCount`、`enemyCount`、`buildingCount`、`coreCount`、`nearbyRadius`
+- **仅 `?detailed=1`**：`buildings[]` 额外带 `items`/`itemTotal`/`itemCapacity`、`liquids`/`liquidTotal`/`liquidCapacity`、`enabled`、`status`、`working`、`efficiency`、`progress`、`warmup`、炮台 `shooting`/`ammo`/`ammoTotal`/`maxAmmo`、`missing`、`power`（`status`、`grid`、`production`、`maxProduction`、电池 `storage`），以及顶层 `powerGrids[]`（`produced`/`needed` 每秒、`balance`、`satisfaction`、`stored`/`capacity`、producer/consumer/battery 数）。空 items/liquids 不输出。`rotatable` 标记方块是否可旋转；`pneumatic-drill`/`graphite-press`/`combustion-generator` 等为 false，rotation 正常锁定 0。发电机工作看 `working` 与 `power.production`（沙盒 `power-source` 的 `status` 可能仍是 `noInput`）。`/tiles` 和 `buildPlans` 也带 `rotatable`。
 
 事件类型：`wave`、`game_over`、`world_load`、`state`（只记录进出主菜单）、`core_low`、`player_dead`、`move_arrived`、`target_lost`、`mine_done`。
 

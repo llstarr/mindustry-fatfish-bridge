@@ -130,10 +130,10 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 
 | 工具 | 参数 | 作用 |
 |---|---|---|
-| `md_view` | `full?: boolean` | 读当前局面：波次、核心血量、资源、玩家单位、己方单位、敌人、附近建筑。默认列表截断到 24 条；`full=true` 返回完整列表 |
+| `md_view` | `full?: boolean`、`detailed?: boolean` | 读当前局面：波次、核心血量、资源、玩家单位、己方单位、敌人、附近建筑。默认列表截断到 24 条；`full=true` 返回完整列表；`detailed=true` 时建筑带 items/liquids/power/运行状态/缺料/炮台弹药等详情（detailed 下 buildings 最多 64 条） |
 | `md_act` | `action` + 动作参数 | 执行一个动作，返回动作结果和最新局面 |
 | `md_wait` | `seconds?: 1–20`（默认 8）、`until?: string`（默认 `any`） | 等下一个游戏事件；`until` 可用 `wave` / `game_over` / `world_load` / `core_low` / `player_dead` / `state` / `move_arrived` / `target_lost` |
-| `md_tiles` | `cx?`、`cy?`、`r?: 1–16` | 读地图局部地块（`block`/`floor`/`overlay`/`ore`、队伍、建筑血量与 `rotation`）；省略中心则用玩家所在格 |
+| `md_tiles` | `cx?`、`cy?`、`r?: 1–16` | 读地图局部地块（`block`/`floor`/`overlay`/`ore`、队伍、建筑血量与 `rotation`/`rotatable`）；省略中心则用玩家所在格 |
 | `md_map` | `cx?`、`cy?`、`r?`、`scale?: 1–8` | 返回整张地图/局部 PNG 缩略图；有坐标刻度、分矿种图例，核心/玩家/敌人/建筑/施工中/各矿种上色 |
 | `md_maps` | 无 | 列出可用地图及可用模式 |
 | `md_diag` | 无 | 连接诊断：扫描到的桥接端口、`/health`、当前配置 |
@@ -149,7 +149,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 | `shoot` | `target`（敌方单位 id）或 `x`,`y`/`tx`,`ty`；`on?: boolean` | 瞄准并开火；`faceTarget` 单位会转向目标；目标须在武器射程内才会掉血；无武器单位会直接报错；`on:false` 只停火。目标是己方单位会被拒绝 |
 | `mine` | `tx`,`ty` | 让玩家单位开采该地块；不可采时会返回原因 |
 | `place` | `block`,`tx`,`ty`；`rotation?: 0–3`（0右/1上/2左/3下）；`instant?: boolean` | 放置方块；只接受玩家建造栏中的合法方块（拒绝 `build1`、`air` 等内部方块；战役需科技树已解锁）。`instant:true` 跳过施工；非 instant 会加入玩家单位建造队列，目标必须在建造范围内，否则返回错误 |
-| `break` | `tx`,`ty`；`instant?: boolean` | 拆除方块；`instant:true` 直接完成 |
+| `break` | `tx`,`ty`；`instant?: boolean` | 拆除方块；`instant:true` 直接完成；非 instant 把真实拆除 `BuildPlan` 加入单位队列，由 `BuilderComp` 在范围内执行（目标需在 `buildRange` 内，否则失败） |
 | `pause_build` | 可选 `id` 或 `tx`,`ty` | 暂停指定建造计划；省略 id/tx/ty 则暂停全部建造计划。计划移出 `unit.plans` 并暂存，半成品保留 |
 | `resume_build` | `id` 或 `tx`,`ty` | 恢复指定半成品，重新加入 `unit.plans` 最前；单位必须在建造范围内 |
 | `cancel_build` | `id` 或 `tx`,`ty` | 取消指定计划；若该格有 ConstructBuild 半成品也移除（已投入材料不退回） |
@@ -164,13 +164,28 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 ### 未完成建造计划（`buildPlans`）与暂停/恢复
 
 - 非 instant `place` 把 `BuildPlan` 加入玩家单位的 `unit.plans`；`BuilderComp` 在单位处于 `buildRange`、有核心和材料时施工。材料不足时计划保留等待，不会自动删除。
+- 非 instant `break` 现在也把真实拆除 `BuildPlan` 加入 `unit.plans`（之前直接 `Call.beginBreak`，单位没有计划，导致不干活）。目标必须在单位 `buildRange` 内；`instant:true` 仍直接完成。拆除计划不列在 `buildPlans`（该列表只列建造计划），可看 `unit.plans` 计数或地块的 `deconstructing` 状态。
 - `pause_build` 把指定计划（省略 id/tx/ty 时为全部计划）从 `unit.plans` 移出，放进桥接进程内的暂存表；世界里的 ConstructBuild 半成品和进度保留。此时单位可去 `move`/`shoot`/`mine`。
 - `resume_build` 用 `id` 或 `tx,ty` 找到暂存计划，校验方块/位置/建造范围后重新 `unit.addBuild(plan, false)`，放到队列最前；单位必须在范围内。`id` 格式为 `build-<tx>-<ty>`。
 - `stop` 不清空或暂停建造计划；`move`/`shoot`/`mine` 也不清空计划，但可能把单位带离建造范围，导致计划留在队列等待。
 - `pause` / `resume` 只暂停/继续游戏时间，不控制建造队列。
 - `cancel_build` 按 `id` 或 `tx,ty` 移除活动/暂停计划；若该格有 ConstructBuild 半成品，会直接移除（已投入材料不退回）。只想保留半成品去干别的，用 `pause_build`。
-- `/state` 的 `buildPlans` 列出所有未完成计划：`id`、`block`、`tx`/`ty`、`rotation`、`state`（`queued`/`building`/`paused`/`orphaned`）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`，有半成品时带 `health`/`maxHealth`。`missing` 是 `[{item,need,have}]`，按当前进度估算剩余核心材料缺口；`waiting:true` 表示有缺料（或无核心）。
+- `/state` 的 `buildPlans` 列出所有未完成计划：`id`、`block`、`tx`/`ty`、`rotation`/`rotatable`、`state`（`queued`/`building`/`paused`/`orphaned`）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`，有半成品时带 `health`/`maxHealth`。`missing` 是 `[{item,need,have}]`，按当前进度估算剩余核心材料缺口；`waiting:true` 表示有缺料（或无核心）。
 - 桥接/游戏重启后暂存表可能丢失；桥接会把玩家队伍中无对应计划的 `ConstructBuild` 列为 `orphaned`/`resumable:true`，仍可用 `resume_build` 从半成品恢复。
+
+### 附近建筑详情（`md_view detailed=true` / `/state?detailed=1`）
+
+默认 `/state` 仍保持精简。带 `detailed=1`（扩展里 `md_view detailed=true`）时，`buildings[]` 会按需附加：
+
+- `items`（非空时）、`itemTotal`、`itemCapacity`；`liquids`（非空时）、`liquidTotal`、`liquidCapacity`；
+- `enabled`、`status`（游戏 `BlockStatus`：`active`/`noInput`/`noOutput`/`logicDisable`...）、`working`、`efficiency`、`progress`、`warmup`；
+- 炮台：`shooting`、`ammoTotal`、`maxAmmo`；点防御炮台额外给 `ammo`（弹种→弹药量，如 `{copper:10, graphite:20}`）；
+- `missing`：缺料/缺燃料/缺电/缺弹药的字符串数组（如 `["coal"]`、`["fuel"]`、`["power"]`、`["ammo"]`）；
+- `power`：`status`（0–1，电网满足度/电池充电比例）、`grid`（电网 id）；发电机带 `production` / `maxProduction`；电池带 `storage: {stored, capacity}`；顶层 `powerGrids[]` 给电网的 `produced`/`needed`（每秒）、`balance`、`satisfaction`、`stored`/`capacity` 与 producer/consumer/battery 数量；
+- `rotatable`：方块是否可旋转。`pneumatic-drill`、`graphite-press`、`combustion-generator` 等在 160.8 中 `rotate=false`、`rotation` 会锁定为 0；`conveyor`、`duo`/`lancer`、`conduit` 等才是可旋转方块。`buildPlans[]` 和 `/tiles` 也带这个字段。
+- `core.itemTotal` / `core.itemCapacity` 也会返回，方便判断核心还能装多少。
+
+默认 `/state` 不输出上述详情；发电机看 `working` 和 `power.production`，不要只看 `status`（沙盒 `power-source` 会显示 `noInput` 但仍在发电）。
 
 ### 科技研究（`research` / `state.research`）
 

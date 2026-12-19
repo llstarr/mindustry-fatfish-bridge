@@ -5,6 +5,29 @@
 Build-plan pause/resume and waiting-state release. This also rolls in the pending place,
 validation, plan-display, and shoot fixes from the previous local commit.
 
+### Added (detailed building state) and fixed (break / 2x2 rotation)
+
+- `GET /state?detailed=1` (extension `md_view detailed:true`) adds per-building items,
+  liquids, power, runtime status and missing inputs to the existing compact snapshot. Fields
+  are emitted only when relevant: `items`/`itemTotal`/`itemCapacity`,
+  `liquids`/`liquidTotal`/`liquidCapacity`, `enabled`/`status`/`working`/`efficiency`/
+  `progress`/`warmup`, turret `shooting`/`ammo`/`ammoTotal`/`maxAmmo`, `missing`, and
+  `power` (`status`, `grid`, `production`, `maxProduction`, battery `storage`). Top-level
+  `powerGrids[]` reports per-grid produced/needed/balance/satisfaction/stored/capacity and
+  counts. Default `/state` remains compact.
+- `working` for power generators is based on actual `getPowerProduction()` (so a sandbox
+  `power-source` counts as working even if its HUD `status` reads `noInput`); combustion
+  generators report missing `fuel` when idle.
+- Fixed non-instant `break`: it now queues a real breaking `BuildPlan` on the player unit
+  (with a `buildRange` check) instead of calling `Call.beginBreak` directly with no plan, so
+  the unit actually performs deconstruction. `instant:true` still finishes immediately.
+- Documented/queried 2×2 rotation: the reported rotary field is the game value. Blocks such
+  as `pneumatic-drill`, `graphite-press`, and `combustion-generator` are not rotatable in
+  160.8 (`rotate=false`, plan rotation locked to 0), while rotatable 2×2 blocks (e.g.
+  `lancer`) keep their rotation. Added `rotatable` to buildings, build plans and `/tiles`;
+  `instant` placement now also uses `block.planRotation(rotation)` so it cannot report a
+  fake orientation for a non-rotatable block.
+
 ### Added (map thumbnail and research)
 
 - Bridge `GET /map.png` renders the loaded map as a PNG: terrain/walls/buildings/ores are

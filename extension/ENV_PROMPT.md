@@ -9,6 +9,7 @@
 3. 需要看地图细节时 `md_tiles`，需要看整张地图/找矿区时用 `md_map`；需要开新局时先 `md_maps`。
 4. `md_wait`：等下一个游戏事件（波次、核心告急、游戏结束等），最多等 20 秒；不要用空转代替观察。
 5. `md_diag`：连接不上时诊断端口和 Mod。
+6. `md_view detailed=true`：看附近每个建筑的详情（items/liquids/power/运行状态/缺料/炮台开火与弹药）。只想快速看局面时不要带，避免回执过大。
 
 ## 动作（`md_act.action`）
 
@@ -17,7 +18,7 @@
 - `shoot`：瞄准并开火。`target` 是敌方单位 id；或者传 `x`,`y` / `tx`,`ty` 指向一个位置。`on:false` 只停火。无武器单位会直接返回错误；`gamma` 等核心单位有武器，可以瞄准和开火。
 - `mine`：开采地块，传 `tx`,`ty`。
 - `place`：放置方块，传 `block`（方块 id，例如 `duo`、`copper-wall`、`router`）和 `tx`,`ty`，可选 `rotation`（0–3）、`instant`（true 直接完成，仅沙盒/测试用）。
-- `break`：拆除方块，传 `tx`,`ty`；可选 `instant`。
+- `break`：拆除方块，传 `tx`,`ty`；可选 `instant`。非 instant 会把拆除加入单位的 `BuildPlan` 队列，由单位在建造范围内动手（超出范围会报错，先用 `move` 靠近）；`instant:true` 直接完成。
 - `pause_build`：暂停建造。传 `id`（`state.buildPlans[].id`，格式 `build-<tx>-<ty>`）或 `tx`,`ty` 暂停指定计划；**省略 id/tx/ty 则暂停全部建造计划**。计划会从 `unit.plans` 移出并暂存，半成品和进度留在世界里。
 - `resume_build`：恢复建造指定计划，传 `id` 或 `tx`,`ty`。单位必须在建造范围内；不能用 `pause`/`resume` 恢复建造，它们是暂停/继续游戏时间。
 - `cancel_build`：取消指定计划，传 `id` 或 `tx`,`ty`。会从 `unit.plans`/暂停记录中移除；如果该格已有 ConstructBuild 半成品，也会移除它（已投入材料不退回）。只杀掉挂着的计划、不用清除半成品时也可用它；想保留半成品去干别的用 `pause_build`。
@@ -46,6 +47,7 @@
 - 硅必须先有电：燃烧发电机（烧煤/可燃物）→ 电力节点 → 硅冶炼厂；煤用传送带送进发电机。
 - 核心只接收物品，**不会自动把物品吐到传送带**；从核心取料要放 `unloader`（钛 25 + 硅 30，紧贴核心边缘，再让传送带朝外），或直接用钻头/工厂供弹。钻头会把产出送到相邻传送带，钻头自身朝向不影响出货。
 - 传送带 `rotation` 是输出方向：**0=右，1=上，2=左，3=下**；地块坐标 `ty` 增大是向上（北）。铺煤/铜到核心时先确认箭头朝向。
+- 不是所有方块都能旋转：`pneumatic-drill`、`graphite-press`、`combustion-generator` 等没有 `rotate`，`rotation` 会锁定为 **0**（`rotatable:false`），这是正常的；钻头会向任意相邻传送带出货，不需要靠旋转找输出面。`conveyor`、`duo`/`lancer`、`conduit` 等 `rotatable:true` 的方块才按传入值旋转。2×2 方块的 `tx,ty` 是左下角/锚点格，不是中心。
 - 科技：Triad、沙盒等非战役图按建造栏解锁；**战役**用 `md_act research name=<id>` 按科技树研究（需要核心材料和前置节点/区块目标，有些还要先研究依赖项），成功后解锁。材料要一次备齐剩余需求；不足时回执 `missing` 会列出缺项，`state.research` 会列当前可研究和已解锁节点。已解锁后才能 `place`。非战役的 `research` 会返回“不需要研究”。
 
 ### 开局顺序（先保核心）
@@ -68,9 +70,11 @@
 - 位置：玩家/敌人/建筑的 `x`,`y` 是世界坐标；`tx`,`ty` 是地块坐标。`md_tiles` 返回地块坐标。
 - 移动是异步的：`move` 返回后单位还在走；到达时会收到 `move_arrived` 事件，也可以再用 `md_view` 看位置。不会寻路时先停下来换条路。
 - 放方块前先用 `md_view` / `md_tiles` 看资源和地形；`place` 会被游戏规则拒绝（已有建筑、地形、核心范围、单位阻挡等），回执会写原因。非 instant 的 `place` 会把方块加入玩家单位的建造队列，目标必须在该单位的建造范围内；超出范围会失败，先用 `move` 靠近再重试。
-- `md_view` 的 `state.buildPlans` 列出所有未完成计划：`id`、`block`、`tx/ty`、`rotation`、`state`（queued/building/paused/orphaned）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`，有半成品时带 `health/maxHealth`。`missing` 是 `[{item,need,have}]`，表示按当前进度估算还缺哪些核心材料；`waiting:true` 表示有缺料（或无核心）；计划会保留等待，不要以为它坏了。`state` 为 paused/orphaned 且 `resumable:true` 的计划可用 `resume_build` 恢复。卡住的计划可用 `cancel_build` 清理。
+- `md_view` 的 `state.buildPlans` 列出所有未完成计划：`id`、`block`、`tx/ty`、`rotation`/`rotatable`、`state`（queued/building/paused/orphaned）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`，有半成品时带 `health/maxHealth`。`missing` 是 `[{item,need,have}]`，表示按当前进度估算还缺哪些核心材料；`waiting:true` 表示有缺料（或无核心）；计划会保留等待，不要以为它坏了。`state` 为 paused/orphaned 且 `resumable:true` 的计划可用 `resume_build` 恢复。卡住的计划可用 `cancel_build` 清理。
 - `md_map` 返回 PNG 图片（默认全图 4 像素/格），图内有坐标刻度、分矿种图例；铜橙、铅紫、煤浅灰、砂浅黄、钛青、废料黄绿、钍粉，建筑按队伍色、核心金、玩家白/青、敌人红。需要局部时传 `r`（半径）和 `cx,cy`，或 `scale` 1–8。`md_tiles` 仍适合读精确地块数据。
 - `state.oreSummary` 给出每种矿**最近一片**的范围/距离：`items[].item`、`nearestX/nearestY`、`distance`、`x1/y1/x2/y2`、`tiles`、`patchCount`；`centerX/centerY/centerSource` 是玩家/核心位置。找矿优先用这个，再去 `md_tiles` 确认；`md_tiles` 的矿在 `ore` 字段（也常出现在 `floor`/`overlay` 的 `itemDrop`，`block` 往往是 `air`），建筑方向看 `rotation`。`md_map` 用来直观核对地形和矿色。
+- `md_view detailed=true` 时，附近建筑的 `buildings[]` 才会有详情：`items`/`itemTotal`/`itemCapacity`、`liquids`/`liquidTotal`/`liquidCapacity`、`enabled`/`status`/`working`/`efficiency`/`progress`/`warmup`、炮台的 `shooting`/`ammo`/`ammoTotal`/`maxAmmo`、`missing`（缺的料/燃料/电/弹药），以及 `power`（`status`、`grid`、`production`、电池 `storage`）。顶层 `powerGrids[]` 给每个电网的 `produced`/`needed`（每秒）、`balance`、`satisfaction`、`stored`/`capacity` 和 producer/consumer/battery 数；`power.grid` 对应 `powerGrids[].id`。发电机看 `working` 和 `power.production`，不要只看 `status`（沙盒电源的 `status` 可能显示 noInput 但仍在发电）。`core.itemTotal`/`itemCapacity` 也能判断核心容量。
+- 缺料 `missing` 是字符串数组，例如 `["coal"]`、`["fuel"]`、`["power"]`、`["ammo"]`；`status` 是游戏 HUD 状态（active/noInput/noOutput/...）。没有内容物或没有对应模块时对应字段会省略。
 - `pause_build` 暂停后单位可以去 `move`/`shoot`/`mine`；`stop` 只停移动/开火/采矿，不会清掉或暂停 `unit.plans` 里的建造计划（要暂停建造用 `pause_build`）。
 - `new_game` 会覆盖当前局；除非主人明确让你开新局，否则不要调用，尤其不要在主人正在玩的时候调用。
 - 只操作本地单机/主机游戏；不要在多人服务器里用这些动作干扰别人。
