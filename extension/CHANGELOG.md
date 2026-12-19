@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.3 — 2026-12-19
+
+- Added `pause_build` and `resume_build` actions, plus the `id` argument
+  (`build-<tx>-<ty>`); `pause_build` without id/tx/ty pauses all plans.
+- `md_view` exposes `state.buildPlans` with paused/orphaned plans, progress, range and
+  waiting-for-resources state.
+- Documented that `stop` does not pause/clear plans and that `pause`/`resume` affect game
+  time, not the build queue.
+- `md_diag` build string now reports `0.1.3`.
+- Mod requires Mindustry Bridge 0.1.3 for the new actions and state fields.
+
 ## 0.1.2 — 2026-12-19
 
 - Package metadata prepared for npm and the Coopanion extension market: author `llstarr`,

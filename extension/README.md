@@ -65,16 +65,20 @@ Windows 的 Program Files 目录可能需要管理员权限；没有权限时可
 | `action` | 参数 | 说明 |
 |---|---|---|
 | `move` | `x`,`y` 或 `tx`,`ty` | 移动玩家单位；到达时推 `move_arrived` |
-| `stop` | 无 | 停止移动/开火/采矿并释放输入锁 |
+| `stop` | 无 | 停止移动/开火/采矿并释放输入锁；不会清空或暂停建造计划 |
 | `shoot` | `target`（敌方单位 id）或 `x`,`y`/`tx`,`ty`；`on?: boolean` | 瞄准并开火；`on:false` 停火 |
 | `mine` | `tx`,`ty` | 开采地块 |
-| `place` | `block`,`tx`,`ty`；`rotation?: 0–3`；`instant?: boolean` | 放置方块；`instant` 跳过施工 |
+| `place` | `block`,`tx`,`ty`；`rotation?: 0–3`；`instant?: boolean` | 放置方块；非 instant 进入 `unit.plans` 队列；`instant` 跳过施工 |
 | `break` | `tx`,`ty`；`instant?: boolean` | 拆除方块 |
-| `pause` / `resume` | 无 | 暂停/继续；多人联机时拒绝 |
+| `pause_build` | 可选 `id` 或 `tx`,`ty` | 暂停指定计划；省略 id/tx/ty 则暂停全部计划（移出 `unit.plans`，半成品保留） |
+| `resume_build` | `id` 或 `tx`,`ty` | 恢复指定半成品；需要单位在建造范围内；恢复的计划放到队列最前 |
+| `pause` / `resume` | 无 | 暂停/继续游戏时间；不控制建造队列；多人联机时拒绝 |
 | `wave` | 无 | 手动触发下一波 |
 | `new_game` | `map`；`mode?: survival / sandbox / attack` | 开新局；**覆盖当前局** |
 
 `x`/`y` 是世界坐标，`tx`/`ty` 是地块坐标（1 格 = 8 世界单位）。完整说明与参数示例见[根目录 README](https://github.com/llstarr/mindustry-fatfish-bridge/blob/main/README.md)。
+
+`md_view` 的 `state.buildPlans` 会列出未完成计划：`id`、`block`、`tx/ty`、`state`（queued/building/paused/orphaned）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`，有半成品时带 `health/maxHealth`。`waiting:true` 表示核心材料不足；计划会保留等待。暂停/失效的计划可用 `resume_build` 恢复，`id` 格式是 `build-<tx>-<ty>`。
 
 ## 事件
 

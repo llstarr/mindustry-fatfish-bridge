@@ -1,5 +1,37 @@
 # Changelog
 
+## v0.1.3 — 2026-12-19
+
+Build-plan pause/resume and waiting-state release. This also rolls in the pending place,
+validation, plan-display, and shoot fixes from the previous local commit.
+
+### Added
+
+- `pause_build`:
+  - Optional `id` (`build-<tx>-<ty>`) or `tx,ty` to pause one plan.
+  - With no target, pauses all active build plans.
+  - Removes plans from `unit.plans` and stores them bridge-side; the world's ConstructBuild
+    half-built object and progress remain intact.
+- `resume_build`:
+  - Accepts `id` or `tx,ty`.
+  - Validates the block, tile, build range, and re-adds the plan at the front of `unit.plans`.
+  - Can recover an orphaned ConstructBuild after a bridge/game restart.
+- `/state` now includes `buildPlans` / `buildPlanCount`:
+  - `id`, `block`, `tx`/`ty`, `rotation`, `state` (`queued`/`building`/`paused`/`orphaned`),
+    `paused`, `inQueue`, `resumable`, `progress`, `inRange`, `waiting`, and `health`/`maxHealth`
+    when a ConstructBuild exists.
+  - `waiting:true` reports missing core resources (or no core); plans remain queued.
+- Extension 0.1.3 exposes `pause_build`/`resume_build`, the `id` argument, and
+  `state.buildPlans` documentation.
+
+### Fixed
+
+- Included and documented the previous pending fixes: non-instant `place` queues a
+  BuildPlan, rejects internal/locked blocks, shows plans as planned blocks, and `shoot`
+  turns `faceTarget` units toward the target.
+- `stop` does not clear or pause build plans; `move`/`shoot`/`mine` do not clear them either
+  (they may still leave the unit outside build range).
+
 ## v0.1.2 — 2026-12-19
 
 Extension npm/market metadata plus a Mindustry bridge non-instant place fix.

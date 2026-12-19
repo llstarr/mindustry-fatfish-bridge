@@ -56,7 +56,7 @@ Copy-Item .\LICENSE .\build\LICENSE -Force
 jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 ```
 
-`mod.hjson` 的关键字段：`name`、`displayName`、`author`、`description`、`version: "0.1.2"`、`minGameVersion: "160"`、`main`（Java 主类）、`repo`（`llstarr/mindustry-fatfish-bridge`）、`java: true`、`hidden: false`。
+`mod.hjson` 的关键字段：`name`、`displayName`、`author`、`description`、`version: "0.1.3"`、`minGameVersion: "160"`、`main`（Java 主类）、`repo`（`llstarr/mindustry-fatfish-bridge`）、`java: true`、`hidden: false`。
 
 ## HTTP API
 
@@ -82,7 +82,9 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 {"action":"new_game","map":"Ground Zero","mode":"survival"}
 ```
 
-动作：`move`、`stop`、`shoot`、`mine`、`place`、`break`、`pause`、`resume`、`wave`、`new_game`。`/act` 始终返回 JSON；失败时 `ok:false` 且带 `error`，并附带执行后的 `state`。
+动作：`move`、`stop`、`shoot`、`mine`、`place`、`break`、`pause_build`、`resume_build`、`pause`、`resume`、`wave`、`new_game`。`/act` 始终返回 JSON；失败时 `ok:false` 且带 `error`，并附带执行后的 `state`。
+
+`pause_build` 不带 `id`/`tx,ty` 时暂停全部建造计划；带目标时只暂停指定计划。它把 `BuildPlan` 从 `unit.plans` 移出并暂存，世界里的 ConstructBuild 半成品和进度保留。`resume_build` 按 `id`（`build-<tx>-<ty>`）或 `tx,ty` 重新加入队列最前；单位必须在 `buildRange` 内。`stop` 只停移动/开火/采矿，不清空建造计划；`move`/`shoot`/`mine` 也不会清空已排队计划。材料不足时 BuilderComp 保留计划并等待，state 的 `waiting` 会标出。
 
 非 instant 的 `place` 会把 `BuildPlan` 加入玩家单位的建造队列，由 `BuilderComp` 在单位进入建造范围、有核心和资源后调用 `Call.beginPlace` 并施工。目标超出单位 `buildRange` 时会直接失败；`place` 前会停止当前移动/采矿/开火并重新打开建造模式。`instant` 仍直接调用 `Call.constructFinish`。
 
@@ -99,6 +101,7 @@ jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 - `player`：名字、队伍、`dead`、`unit`（id/type/位置/血量/是否在开火/是否在开采）、`isBuilder`
 - `core` / `resources`：主核心血量与库存（`copper`、`lead` 等）
 - `cores`、`units`、`enemies`、`buildings`：最多 64 条列表（`cores` 16 条）；建筑只列玩家/核心 900 世界单位内的非核心建筑。计划/施工中的 `ConstructBuild` 会在 `buildings` 里显示目标方块的 `block` 名称，并带 `planned: true`、`constructing`/`deconstructing`、`progress`，不把内部 `build1` 当成真建筑；`/tiles` 同样带这些字段
+- `buildPlans`：所有未完成建造计划（最多 64 条）和 `buildPlanCount`。字段：`id`、`block`、`tx`/`ty`、`rotation`、`state`（`queued`/`building`/`paused`/`orphaned`）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`；有半成品时带 `health`/`maxHealth`。`waiting:true` 表示核心材料不足（或无核心）。`orphaned` 是桥接/游戏重启后仍存在、但没有活动 `BuildPlan` 的半成品，可用 `resume_build` 恢复
 - `unitCount`、`enemyCount`、`buildingCount`、`coreCount`、`nearbyRadius`
 
 事件类型：`wave`、`game_over`、`world_load`、`state`（只记录进出主菜单）、`core_low`、`player_dead`、`move_arrived`、`target_lost`、`mine_done`。

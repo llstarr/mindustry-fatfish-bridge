@@ -4,7 +4,7 @@
 
 > **English summary:** A Java mod for Mindustry plus a Coopanion World extension. The mod starts a loopback-only HTTP JSON bridge inside the game; the extension exposes `md_*` tools and events to the desktop pet. Tested with Mindustry 8 build 160.8 desktop and Coopanion 0.2.28 on Windows. No affiliation with Mindustry or Coopanion.
 
-当前扩展版本：**0.1.2**；Mindustry 模组：**0.1.2**。许可证：[AGPL-3.0-or-later](LICENSE)。
+当前扩展版本：**0.1.3**；Mindustry 模组：**0.1.3**。许可证：[AGPL-3.0-or-later](LICENSE)。
 
 ## 这是什么
 
@@ -113,9 +113,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 
 本仓库的发布约定：
 
-- `mod/mod.hjson` 的 `version` 是 `0.1.2`，`java: true`，`repo: "llstarr/mindustry-fatfish-bridge"`，`minGameVersion: "160"`。
+- `mod/mod.hjson` 的 `version` 是 `0.1.3`，`java: true`，`repo: "llstarr/mindustry-fatfish-bridge"`，`minGameVersion: "160"`。
 - Release 附件名应为 `mindustry-bridge.jar`（由 `mod/build.ps1` 生成）。
-- Release 标题建议以 `[v160]` 结尾，例如 `v0.1.2 — Mindustry 桥接模组 + Coopanion World 扩展 [v160]`；`v160` 后面的尾随空格会导致匹配失败。
+- Release 标题建议以 `[v160]` 结尾，例如 `v0.1.3 — Mindustry 桥接模组 + Coopanion World 扩展 [v160]`；`v160` 后面的尾随空格会导致匹配失败。
 - 上面这些条件满足后，MindustryMods 的自动任务会把条目写进 `mods.json`；无需 fork 或 PR。
 
 上线步骤（维护者）：
@@ -144,17 +144,29 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 | `action` | 参数 | 说明 |
 |---|---|---|
 | `move` | `x`,`y` 或 `tx`,`ty` | 玩家单位移动到目标点；到达时模组推 `move_arrived`。使用游戏自带 `ControlPathfinder` |
-| `stop` | 无 | 停止移动、开火、采矿，释放输入锁 |
+| `stop` | 无 | 停止移动、开火、采矿，释放输入锁；不会清空或暂停 `unit.plans` |
 | `shoot` | `target`（敌方单位 id）或 `x`,`y`/`tx`,`ty`；`on?: boolean` | 瞄准并开火；`faceTarget` 单位会转向目标；目标须在武器射程内才会掉血；`on:false` 只停火。目标是己方单位会被拒绝 |
 | `mine` | `tx`,`ty` | 让玩家单位开采该地块；不可采时会返回原因 |
 | `place` | `block`,`tx`,`ty`；`rotation?: 0–3`；`instant?: boolean` | 放置方块；只接受玩家建造栏中的合法方块（拒绝 `build1`、`air` 等内部方块；战役需科技树已解锁）。`instant:true` 跳过施工；非 instant 会加入玩家单位建造队列，目标必须在建造范围内，否则返回错误 |
 | `break` | `tx`,`ty`；`instant?: boolean` | 拆除方块；`instant:true` 直接完成 |
-| `pause` | 无 | 暂停当前游戏（当前规则 `pauseDisabled` 或多人联机时会拒绝） |
+| `pause_build` | 可选 `id` 或 `tx`,`ty` | 暂停指定建造计划；省略 id/tx/ty 则暂停全部建造计划。计划移出 `unit.plans` 并暂存，半成品保留 |
+| `resume_build` | `id` 或 `tx`,`ty` | 恢复指定半成品，重新加入 `unit.plans` 最前；单位必须在建造范围内 |
+| `pause` | 无 | 暂停当前游戏（当前规则 `pauseDisabled` 或多人联机时会拒绝）；不控制建造队列 |
 | `resume` | 无 | 继续当前游戏 |
 | `wave` | 无 | 手动触发下一波 |
 | `new_game` | `map`；`mode?: survival / sandbox / attack` | 开新局；**会覆盖当前局**，不要在主人在玩时调用 |
 
 `shoot` 的目标 id 来自 `md_view` 的 `enemies[].id`；`place` 的 `block` 使用 Mindustry 方块 id（如 `duo`、`copper-wall`、`router`）；地图名来自 `md_maps`。
+
+### 未完成建造计划（`buildPlans`）与暂停/恢复
+
+- 非 instant `place` 把 `BuildPlan` 加入玩家单位的 `unit.plans`；`BuilderComp` 在单位处于 `buildRange`、有核心和材料时施工。材料不足时计划保留等待，不会自动删除。
+- `pause_build` 把指定计划（省略 id/tx/ty 时为全部计划）从 `unit.plans` 移出，放进桥接进程内的暂存表；世界里的 ConstructBuild 半成品和进度保留。此时单位可去 `move`/`shoot`/`mine`。
+- `resume_build` 用 `id` 或 `tx,ty` 找到暂存计划，校验方块/位置/建造范围后重新 `unit.addBuild(plan, false)`，放到队列最前；单位必须在范围内。`id` 格式为 `build-<tx>-<ty>`。
+- `stop` 不清空或暂停建造计划；`move`/`shoot`/`mine` 也不清空计划，但可能把单位带离建造范围，导致计划留在队列等待。
+- `pause` / `resume` 只暂停/继续游戏时间，不控制建造队列。
+- `/state` 的 `buildPlans` 列出所有未完成计划：`id`、`block`、`tx`/`ty`、`rotation`、`state`（`queued`/`building`/`paused`/`orphaned`）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`，有半成品时带 `health`/`maxHealth`。`waiting:true` 表示核心材料不足（或无核心）。
+- 桥接/游戏重启后暂存表可能丢失；桥接会把玩家队伍中无对应计划的 `ConstructBuild` 列为 `orphaned`/`resumable:true`，仍可用 `resume_build` 从半成品恢复。
 
 ## 事件
 
@@ -200,6 +212,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 - **游戏版本**：联调过 Mindustry 160.8；其他 8.x/9.x 版本未验证。
 - **范围**：只面向本地单机/主机，不支持远程多人服务器。
 - **控制范围**：只直接控制玩家自己的单位，没有批量 RTS 编队命令。
+- **建造完成不是强保证**：计划只有在单位处于 `buildRange`、核心有材料、建造模式开启时才会推进；单位离开范围不会自动走回来。`pause_build`/`resume_build` 用于手动搁置和恢复，`buildPlans` 中的 `inRange` / `waiting` / `progress` 可帮助判断卡住原因。
 - **覆盖风险**：`new_game` 会覆盖当前局；移动/开火/采矿期间会临时屏蔽主人的键鼠移动输入。
 - **依赖**：模组本身没有游戏内容；需要 Coopanion 和 `cortico-world-mindustry` 扩展，桌宠才能实际读取/操作游戏。单独在 Mindustry 里安装只会启动本机 HTTP 服务。
 - **体积/历史**：事件只在内存中保留最近 400 条，不写历史文件；复杂地形下的寻路可能卡住。

@@ -14,7 +14,7 @@ const SERVICE = 'mindustry-bridge'
 const PORT_FIRST = 8095
 const PORT_LAST = 8099
 const PUSH_TYPES = new Set(['wave', 'game_over', 'world_load', 'state', 'core_low', 'player_dead'])
-const ACT_KEYS = ['x', 'y', 'tx', 'ty', 'block', 'rotation', 'instant', 'on', 'target', 'map', 'mode']
+const ACT_KEYS = ['x', 'y', 'tx', 'ty', 'block', 'rotation', 'instant', 'on', 'target', 'map', 'mode', 'id']
 
 function endpointDir() {
   const base = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local')
@@ -418,7 +418,7 @@ function create(ctx) {
   const tools = [
     {
       name: `${TOOL_PREFIX}view`,
-      description: '读当前 Mindustry 局面：波次、核心血量、资源、玩家单位、己方单位、敌人、附近建筑。默认截断列表；要完整列表传 full=true。',
+      description: '读当前 Mindustry 局面：波次、核心血量、资源、玩家单位、己方单位、敌人、附近建筑，以及所有未完成建造计划 buildPlans（含暂停和半成品）。默认截断单位/敌人/建筑列表；要完整列表传 full=true。',
       parameters: {
         type: 'object',
         properties: {
@@ -435,24 +435,25 @@ function create(ctx) {
     },
     {
       name: `${TOOL_PREFIX}act`,
-      description: '执行一个 Mindustry 动作：move（x,y 或 tx,ty）、stop、shoot（target 或 x,y；on=false 停火）、mine（tx,ty）、place（block,tx,ty,rotation,instant）、break（tx,ty,instant）、pause、resume、wave、new_game（map,mode）。返回动作结果和最新局面。',
+      description: '执行一个 Mindustry 动作：move（x,y 或 tx,ty）、stop、shoot（target 或 x,y；on=false 停火）、mine（tx,ty）、place（block,tx,ty,rotation,instant）、break（tx,ty,instant）、pause_build（可选 id 或 tx,ty；省略则暂停全部建造计划）、resume_build（id 或 tx,ty）、pause、resume、wave、new_game（map,mode）。返回动作结果和最新局面。',
       parameters: {
         type: 'object',
         properties: {
           action: {
             type: 'string',
-            enum: ['move', 'stop', 'shoot', 'mine', 'place', 'break', 'pause', 'resume', 'wave', 'new_game'],
+            enum: ['move', 'stop', 'shoot', 'mine', 'place', 'break', 'pause_build', 'resume_build', 'pause', 'resume', 'wave', 'new_game'],
             description: '动作名',
           },
           x: { type: 'number', description: '世界坐标 x（move / shoot）' },
           y: { type: 'number', description: '世界坐标 y（move / shoot）' },
-          tx: { type: 'integer', description: '地块 x（move/shoot 也可用，mine/place/break 必填）' },
-          ty: { type: 'integer', description: '地块 y（move/shoot 也可用，mine/place/break 必填）' },
+          tx: { type: 'integer', description: '地块 x（move/shoot 可用；mine/place/break 必填；pause_build/resume_build 可选）' },
+          ty: { type: 'integer', description: '地块 y（move/shoot 可用；mine/place/break 必填；pause_build/resume_build 可选）' },
           block: { type: 'string', description: 'place 的方块 id，如 duo、copper-wall、router' },
           rotation: { type: 'integer', minimum: 0, maximum: 3, description: 'place 的旋转（0–3）' },
           instant: { type: 'boolean', description: 'place/break 是否瞬间完成（沙盒/测试用）' },
           on: { type: 'boolean', description: 'shoot 是否开火；false 只停火' },
           target: { type: 'integer', description: 'shoot 的敌方单位 id' },
+          id: { type: 'string', description: '建造计划的 id（state.buildPlans[].id，格式 build-<tx>-<ty>）；pause_build/resume_build 可用，优先于 tx/ty' },
           map: { type: 'string', description: 'new_game 的地图名（先 md_maps）' },
           mode: { type: 'string', enum: ['survival', 'sandbox', 'attack'], description: 'new_game 的模式，默认 survival' },
         },
@@ -533,7 +534,7 @@ function create(ctx) {
         const windows = await discoverWindows(cfg())
         const health = await fetchHealth(true)
         return fit({
-          build: '0.1.2',
+          build: '0.1.3',
           connected: Boolean(lastBase),
           base: lastBase || null,
           health,

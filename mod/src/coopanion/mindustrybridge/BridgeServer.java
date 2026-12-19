@@ -26,6 +26,7 @@ import mindustry.gen.Player;
 import mindustry.gen.Unit;
 import mindustry.maps.Map;
 import mindustry.type.Item;
+import mindustry.type.ItemStack;
 import mindustry.type.UnitType;
 import mindustry.world.Block;
 import mindustry.world.Build;
@@ -48,7 +49,11 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -65,7 +70,7 @@ import java.util.concurrent.TimeUnit;
  */
 public class BridgeServer{
     public static final String SERVICE = "mindustry-bridge";
-    public static final String VERSION = "0.1.2";
+    public static final String VERSION = "0.1.3";
 
     private static final int DEFAULT_PORT = 8095;
     private static final int PORT_TRIES = 5;
@@ -98,6 +103,8 @@ public class BridgeServer{
     private boolean shooting = false;
     private boolean aimActive = false;
     private Tile mineTarget;
+    /** Build plans removed from unit.plans by pause_build; re-added by resume_build. */
+    private final java.util.Map<String, BuildPlan> pausedBuilds = new LinkedHashMap<>();
     private boolean coreLowNotified = false;
     private boolean playerDeadNotified = false;
     private boolean playerWasAlive = false;
@@ -374,11 +381,15 @@ public class BridgeServer{
             put(data, "to", str(to != null ? to.name() : "unknown"));
             pushEvent("state", data);
         }
-        if(to == GameState.State.menu) clearCommandsOnMain();
+        if(to == GameState.State.menu){
+            clearCommandsOnMain();
+            pausedBuilds.clear();
+        }
     }
 
     public void onWorldLoad(){
         clearCommandsOnMain();
+        pausedBuilds.clear();
         coreLowNotified = false;
         playerDeadNotified = false;
         playerWasAlive = false;
@@ -651,8 +662,187 @@ public class BridgeServer{
         put(root, "buildingCount", num(buildingCount));
         put(root, "nearbyRadius", num(NEARBY_RADIUS));
 
+        putBuildPlans(root, team, data);
+
         return root;
     }
+
+    private void putBuildPlans(JsonValue root, Team team, TeamData data){
+        prunePausedBuilds();
+        Unit unit = Vars.player != null ? Vars.player.unit() : null;
+        JsonValue plans = arr();
+        Set<String> seen = new HashSet<>();
+        int total = 0;
+        int listed = 0;
+
+        if(unit != null && unit.plans != null){
+            for(BuildPlan plan : unit.plans){
+                if(plan == null || plan.breaking || plan.block == null) continue;
+                String id = buildPlanId(plan);
+                if(!seen.add(id)) continue;
+                total++;
+                if(listed < MAX_LIST){
+                    plans.addChild(buildPlanJson(plan, unit, team, planTileState(plan), false, true));
+                    listed++;
+                }
+            }
+        }
+
+        for(java.util.Map.Entry<String, BuildPlan> entry : pausedBuilds.entrySet()){
+            BuildPlan plan = entry.getValue();
+            if(plan == null || plan.breaking || plan.block == null) continue;
+            if(!seen.add(entry.getKey())) continue;
+            total++;
+            if(listed < MAX_LIST){
+                plans.addChild(buildPlanJson(plan, unit, team, "paused", true, false));
+                listed++;
+            }
+        }
+
+        // A half-built ConstructBuild can outlive unit.plans (for example after a bridge or
+        // game restart, or after an older bridge version left an orphan). Expose it as an
+        // orphaned/resumable plan so resume_build can reconstruct a BuildPlan from the tile.
+        if(data != null){
+            for(Building building : data.buildings){
+                if(!(building instanceof ConstructBuild cb) || cb.activeDeconstruct || cb.current == null) continue;
+                BuildPlan plan = new BuildPlan(building.tileX(), building.tileY(), cb.rotation, cb.current, cb.lastConfig);
+                String id = buildPlanId(plan);
+                if(!seen.add(id)) continue;
+                total++;
+                if(listed < MAX_LIST){
+                    plans.addChild(buildPlanJson(plan, unit, team, "orphaned", false, false));
+                    listed++;
+                }
+            }
+        }
+
+        put(root, "buildPlans", plans);
+        put(root, "buildPlanCount", num((long)total));
+    }
+
+    private JsonValue buildPlanJson(BuildPlan plan, Unit unit, Team team, String stateName, boolean paused, boolean inQueue){
+        JsonValue out = obj();
+        put(out, "id", str(buildPlanId(plan)));
+        put(out, "block", str(plan.block != null ? plan.block.name : "?"));
+        put(out, "tx", num((long)plan.x));
+        put(out, "ty", num((long)plan.y));
+        put(out, "rotation", num((long)plan.rotation));
+        put(out, "state", str(stateName));
+        put(out, "paused", bool(paused));
+        put(out, "inQueue", bool(inQueue));
+        put(out, "resumable", bool(!inQueue));
+        Tile tile = Vars.world != null ? Vars.world.tile(plan.x, plan.y) : null;
+        ConstructBuild cb = tile != null && tile.build instanceof ConstructBuild c && !c.activeDeconstruct && c.current == plan.block ? c : null;
+        put(out, "progress", num(cb != null ? cb.progress : 0f));
+        if(cb != null){
+            put(out, "health", num(cb.health));
+            put(out, "maxHealth", num(cb.maxHealth));
+        }
+        put(out, "inRange", bool(unit != null && unit.within(plan, buildRangeFor(unit))));
+        put(out, "waiting", bool(waitingForBuild(plan.block, team)));
+        return out;
+    }
+
+    private String planTileState(BuildPlan plan){
+        Tile tile = Vars.world != null ? Vars.world.tile(plan.x, plan.y) : null;
+        if(tile != null && tile.build instanceof ConstructBuild cb && !cb.activeDeconstruct && cb.current == plan.block){
+            return "building";
+        }
+        return "queued";
+    }
+
+    private float buildRangeFor(Unit unit){
+        if(unit == null) return 0f;
+        return Vars.state != null && Vars.state.rules != null && Vars.state.rules.infiniteResources
+            ? Float.MAX_VALUE : unit.type.buildRange;
+    }
+
+    private boolean waitingForBuild(Block block, Team team){
+        if(block == null || Vars.state == null || Vars.state.rules == null) return true;
+        if(Vars.state.rules.infiniteResources || (team != null && team.rules() != null && team.rules().infiniteResources)) return false;
+        CoreBuild core = team != null ? team.core() : null;
+        if(core == null || core.items == null) return true;
+        if(block.requirements != null){
+            for(ItemStack req : block.requirements){
+                if(req == null || req.item == null) continue;
+                int need = Math.min(Mathf.round(req.amount * Vars.state.rules.buildCostMultiplier), 1);
+                if(need > 0 && !core.items.has(req.item, need)) return true;
+            }
+        }
+        return false;
+    }
+
+    private void prunePausedBuilds(){
+        if(Vars.world == null){
+            pausedBuilds.clear();
+            return;
+        }
+        Iterator<java.util.Map.Entry<String, BuildPlan>> it = pausedBuilds.entrySet().iterator();
+        while(it.hasNext()){
+            java.util.Map.Entry<String, BuildPlan> entry = it.next();
+            BuildPlan plan = entry.getValue();
+            Tile tile = Vars.world.tile(plan.x, plan.y);
+            if(tile == null){
+                it.remove();
+                continue;
+            }
+            if(tile.build instanceof ConstructBuild cb){
+                if(cb.activeDeconstruct || cb.current != plan.block) it.remove();
+            }else if(tile.build != null){
+                it.remove();
+            }else if(plan.block != null && ((plan.block.isFloor() && tile.floor() == plan.block) || (plan.block.isOverlay() && tile.overlay() == plan.block))){
+                it.remove();
+            }
+        }
+    }
+
+    private BuildPlan planFromConstruct(Tile tile){
+        if(tile == null || !(tile.build instanceof ConstructBuild cb) || cb.activeDeconstruct || cb.current == null) return null;
+        BuildPlan plan = new BuildPlan(tile.x, tile.y, cb.rotation, cb.current, cb.lastConfig);
+        plan.progress = cb.progress;
+        return plan;
+    }
+
+    private static String buildPlanId(BuildPlan plan){
+        return buildPlanId(plan.x, plan.y);
+    }
+
+    private static String buildPlanId(int x, int y){
+        return "build-" + x + "-" + y;
+    }
+
+    private static int[] parseBuildPlanId(String id){
+        if(id == null || !id.startsWith("build-")) return null;
+        String[] parts = id.substring(6).split("-");
+        if(parts.length != 2) return null;
+        try{
+            return new int[]{Integer.parseInt(parts[0]), Integer.parseInt(parts[1])};
+        }catch(NumberFormatException e){
+            return null;
+        }
+    }
+
+    private BuildPlan findActivePlan(Unit unit, String id, int[] pos){
+        if(unit == null || unit.plans == null) return null;
+        for(BuildPlan plan : unit.plans){
+            if(plan == null || plan.breaking) continue;
+            if(id != null && !id.isEmpty() && buildPlanId(plan).equals(id)) return plan;
+            if(pos != null && plan.x == pos[0] && plan.y == pos[1]) return plan;
+        }
+        return null;
+    }
+
+    private void removeActivePlan(Unit unit, BuildPlan target){
+        if(unit == null || unit.plans == null || target == null) return;
+        Iterator<BuildPlan> it = unit.plans.iterator();
+        while(it.hasNext()){
+            if(it.next() == target){
+                it.remove();
+                return;
+            }
+        }
+    }
+
 
     private String mapsJson(){
         JsonValue root = obj();
@@ -1029,6 +1219,8 @@ public class BridgeServer{
                 case "mine" -> ok = actMine(args, result);
                 case "place" -> ok = actPlace(args, result);
                 case "break" -> ok = actBreak(args, result);
+                case "pause_build" -> ok = actPauseBuild(args, result);
+                case "resume_build" -> ok = actResumeBuild(args, result);
                 case "pause" -> ok = setPaused(true, result);
                 case "resume" -> ok = setPaused(false, result);
                 case "wave" -> ok = actWave(result);
@@ -1169,6 +1361,7 @@ public class BridgeServer{
                 fail(result, "地块不存在");
                 return false;
             }
+            pausedBuilds.remove(buildPlanId(tilePos[0], tilePos[1]));
             Call.constructFinish(tile, block, unit, (byte)rotation, team, null);
             put(result, "message", str("已瞬间放置 " + block.name + " 于 (" + tilePos[0] + ", " + tilePos[1] + ")"));
         }else{
@@ -1192,6 +1385,7 @@ public class BridgeServer{
             // and has the required resources. Calling Call.beginPlace directly only creates a
             // ConstructBuild and leaves the unit with no plan.
             clearCommandsOnMain();
+            pausedBuilds.remove(buildPlanId(tilePos[0], tilePos[1]));
             block.onNewPlan(plan);
             unit.addBuild(plan);
             unit.updateBuilding(true);
@@ -1203,6 +1397,143 @@ public class BridgeServer{
             }
             put(result, "message", str("已把 " + block.name + " 加入建造队列，位置 (" + tilePos[0] + ", " + tilePos[1] + ")。单位会在建造范围内开始施工。"));
         }
+        return true;
+    }
+
+    private boolean actPauseBuild(JsonValue args, JsonValue result){
+        Unit unit = requireUnit(result);
+        if(unit == null) return false;
+        String id = args.getString("id", "");
+        int[] pos = parseBuildPlanId(id);
+        if(pos == null) pos = tilePos(args);
+        boolean targeted = !id.isEmpty() || pos != null;
+
+        if(!targeted){
+            int count = 0;
+            if(unit.plans != null){
+                Iterator<BuildPlan> it = unit.plans.iterator();
+                while(it.hasNext()){
+                    BuildPlan plan = it.next();
+                    if(plan == null || plan.breaking || plan.block == null) continue;
+                    it.remove();
+                    pausedBuilds.put(buildPlanId(plan), plan);
+                    count++;
+                }
+            }
+            if(count == 0){
+                fail(result, "当前没有可暂停的建造计划");
+                return false;
+            }
+            put(result, "message", str("已暂停 " + count + " 个建造计划；它们已移出 unit.plans，半成品和进度保留。用 resume_build 按 id 或 tx,ty 恢复。"));
+            return true;
+        }
+
+        if(pos == null){
+            fail(result, "pause_build 的 id 无法解析；需要 build-<tx>-<ty> 或 tx/ty");
+            return false;
+        }
+        String key = buildPlanId(pos[0], pos[1]);
+        BuildPlan active = findActivePlan(unit, key, null);
+        if(active == null){
+            if(pausedBuilds.containsKey(key)){
+                put(result, "message", str("该建造计划已经处于暂停状态: " + key));
+                return true;
+            }
+            fail(result, "找不到可暂停的建造计划: " + key);
+            return false;
+        }
+        removeActivePlan(unit, active);
+        pausedBuilds.put(key, active);
+        put(result, "message", str("已暂停建造 " + (active.block != null ? active.block.name : "?") + " 于 (" + pos[0] + ", " + pos[1] + ")；计划已移出 unit.plans，半成品保留。"));
+        return true;
+    }
+
+    private boolean actResumeBuild(JsonValue args, JsonValue result){
+        Unit unit = requireUnit(result);
+        if(unit == null) return false;
+        String id = args.getString("id", "");
+        int[] pos = parseBuildPlanId(id);
+        if(pos == null) pos = tilePos(args);
+        if(pos == null){
+            fail(result, "resume_build 需要 id（build-<tx>-<ty>）或 tx/ty");
+            return false;
+        }
+        String key = buildPlanId(pos[0], pos[1]);
+        BuildPlan active = findActivePlan(unit, key, null);
+        if(active != null){
+            put(result, "message", str("该计划已经在建造队列中: " + key));
+            return true;
+        }
+
+        boolean hadPaused = pausedBuilds.containsKey(key);
+        prunePausedBuilds();
+        BuildPlan plan = pausedBuilds.get(key);
+        if(plan == null && hadPaused){
+            fail(result, "暂停计划已失效或已经建好: " + key);
+            return false;
+        }
+        Tile tile = Vars.world != null ? Vars.world.tile(pos[0], pos[1]) : null;
+        boolean recovered = false;
+        if(plan == null){
+            if(tile != null && tile.build != null && !(tile.build instanceof ConstructBuild)){
+                fail(result, "该地块已经建成或不是半成品: " + key);
+                return false;
+            }
+            plan = planFromConstruct(tile);
+            if(plan == null){
+                fail(result, "找不到暂停中的建造计划或半成品建筑: " + key);
+                return false;
+            }
+            recovered = true;
+        }
+        if(plan.block == null){
+            fail(result, "计划缺少目标方块: " + key);
+            return false;
+        }
+        String blockError = placeBlockError(plan.block);
+        if(blockError != null){
+            fail(result, blockError);
+            return false;
+        }
+        if(!unit.canBuild()){
+            fail(result, "当前玩家单位不能建造（不是建造单位或建造速度为 0）");
+            return false;
+        }
+        if(tile == null){
+            fail(result, "地块不存在");
+            return false;
+        }
+        if(tile.build instanceof ConstructBuild cb){
+            if(cb.activeDeconstruct || cb.current != plan.block){
+                fail(result, "该地块的半成品与暂停计划不一致");
+                return false;
+            }
+        }else if(tile.build != null){
+            fail(result, "该地块已经被其它建筑占用");
+            return false;
+        }else if(!Build.validPlace(plan.block, Vars.player.team(), plan.x, plan.y, plan.rotation)){
+            fail(result, "这个位置现在不能继续建造 " + plan.block.name);
+            return false;
+        }
+        if(!unit.within(plan, buildRangeFor(unit))){
+            fail(result, "目标超出玩家单位的建造范围（buildRange=" + Math.round(unit.type.buildRange) + "）。请先用 move 靠近，再 resume_build。");
+            return false;
+        }
+
+        clearCommandsOnMain();
+        if(recovered){
+            plan.block.onNewPlan(plan);
+        }
+        unit.addBuild(plan, false);
+        unit.updateBuilding(true);
+        try{
+            if(Vars.control != null && Vars.control.input != null){
+                Vars.control.input.isBuilding = true;
+            }
+        }catch(Throwable ignored){
+        }
+        pausedBuilds.remove(key);
+        put(result, "message", str("已恢复建造 " + plan.block.name + " 于 (" + pos[0] + ", " + pos[1] + ")，并放到建造队列最前。"));
         return true;
     }
 
@@ -1254,6 +1585,7 @@ public class BridgeServer{
             fail(result, "这个地块现在不能拆除");
             return false;
         }
+        pausedBuilds.remove(buildPlanId(tilePos[0], tilePos[1]));
         boolean instant = args.getBoolean("instant", false);
         Tile tile = Vars.world.tile(tilePos[0], tilePos[1]);
         if(instant){
