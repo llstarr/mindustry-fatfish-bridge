@@ -673,7 +673,7 @@ function create(ctx) {
         const windows = await discoverWindows(cfg())
         const health = await fetchHealth(true)
         return fit({
-          build: '0.1.3',
+          build: '1.0.0',
           connected: Boolean(lastBase),
           base: lastBase || null,
           health,

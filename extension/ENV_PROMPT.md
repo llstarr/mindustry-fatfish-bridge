@@ -4,7 +4,7 @@
 
 ## 先看，再做
 
-1. `md_view`：看当前局面（波次、核心血量、资源、玩家单位、己方单位、敌人、附近建筑）。
+1. `md_view`：看当前局面（波次、核心血量、资源、玩家单位、己方单位、敌人、附近建筑、未完成建造计划）。
 2. `md_act`：执行一个动作。动作名和参数见下。
 3. 需要看地图细节时 `md_tiles`，需要看整张地图/找矿区时用 `md_map`；需要开新局时先 `md_maps`。
 4. `md_wait`：等下一个游戏事件（波次、核心告急、游戏结束等），最多等 20 秒；不要用空转代替观察。
@@ -28,53 +28,97 @@
 - `wave`：手动触发下一波。
 - `new_game`：开新局，传 `map`（先 `md_maps` 看可用地图）和可选 `mode`（`survival` 默认、`sandbox`、`attack`）。
 
-## 玩法指南（Mindustry 160.8，以 Triad 生存为例）
+## 玩法指南（AI 实战笔记，Mindustry 160.8 实测）
 
-先读局面再动手：`md_view` 看 `game.state`、`core.health`、`resources`、`player.unit`、`enemies`、`state.buildPlans`、`state.research`；`md_tiles` 找矿、沙地和空地；`md_map` 看全图缩略图。
+下面是实操中踩出来的经验，数字以当场 `md_block` 读到的为准。
 
-### Triad 实测开局
+### 坐标与方向
 
-- Triad 是非战役自定义生存图，建造栏方块可用；核心 6000 HP；初始资源：**铜 500、铅 400、石墨 200**；玩家单位是 **gamma**（220 HP，可建造、采矿、射击，有武器）。
-- 第一波约 **360 秒**，之后每 **180 秒**一波（`waveSpacing=180`）；`game.waveTime` 是下一波倒计时；`winWave=0`，没有固定胜利波。
-- Triad 的矿点不是固定写死的：每次新开局会按默认矿生成滤镜重新分布，所以别记死坐标；以当前 `state.oreSummary` 为准（`md_tiles` 的 `ore` 字段可复核）。
-- 核心血量归零即失败；玩家单位死亡会失去控制、等待重生。先保核心，再扩张。
+- tile 坐标 **`ty` 越大越靠屏幕上（北）**；「屏幕上往下」= `ty` 减小。
+- **`rotation`：0=右(+x)、1=上(+ty)、2=左(-x)、3=下(-ty)**。传送带、导管、炮台都按这个；导管和传送带的 `rotation` 是**流出方向**，要背离源头。
+- **2×2 方块**（钻头、窑炉、压机…）的 `tx,ty` 是**左下角那格**，占 (tx..tx+1, ty..ty+1)，不是中心。
+- **钻头朝向不影响出货**：它会向任意相邻、能收物品的传送带/工厂吐货，不用纠结钻头 `rotation`。
+- 2×2 方块在 `buildPlans[].rotation` / `buildings[].rotation` 里常报 0（但实际朝向生效）→ **判断方向看物品流**，别只信回执里的 `rotation`。`overflow-gate`/`underflow-gate` 的 `rotation` 是内部分流位，也不代表朝向。
 
-### 物品与基础配方
+### 物品流（最容易踩坑）
 
-- 铜、铅：铜矿/铅矿，机械钻采；煤：煤矿，机械钻；砂：沙地，钻头采；钛：钛矿，需气动钻（铜 18 + 石墨 10）或更高级钻头。
-- 石墨：石墨压机（铜 75 + 铅 30），耗煤 2 → 石墨 1；不耗电。硅：硅冶炼厂（铜 30 + 铅 25），**需电**，耗煤 1 + 砂 2 → 硅 1。
-- 早期建筑成本：传送带 铜 1；路由器/交叉器 铜 3；铜墙 铜 6；大铜墙 铜 24（2×2）；机械钻 铜 12；气动钻 铜 18 + 石墨 10；石墨压机 铜 75 + 铅 30；硅冶炼厂 铜 30 + 铅 25；燃烧发电机 铜 25 + 铅 15；电力节点 铜 2 + 铅 6；`duo` 铜 35；`scatter` 铜 85 + 铅 45；`salvo` 铜 100 + 石墨 80 + 钛 50；`mender` 铅 30 + 铜 25（需电）。
-- 炮台必须供弹：`duo` 弹药为铜/石墨/硅，`scatter` 为废料/铅/`metaglass`，`salvo` 为铜/石墨/`pyratite`；用传送带把弹药送进炮台，不要只造炮台不管弹药。
-- 硅必须先有电：燃烧发电机（烧煤/可燃物）→ 电力节点 → 硅冶炼厂；煤用传送带送进发电机。
-- 核心只接收物品，**不会自动把物品吐到传送带**；从核心取料要放 `unloader`（钛 25 + 硅 30，紧贴核心边缘，再让传送带朝外），或直接用钻头/工厂供弹。钻头会把产出送到相邻传送带，钻头自身朝向不影响出货。
-- 传送带 `rotation` 是输出方向：**0=右，1=上，2=左，3=下**；地块坐标 `ty` 增大是向上（北）。铺煤/铜到核心时先确认箭头朝向。
-- 不是所有方块都能旋转：`pneumatic-drill`、`graphite-press`、`combustion-generator` 等没有 `rotate`，`rotation` 会锁定为 **0**（`rotatable:false`），这是正常的；钻头会向任意相邻传送带出货，不需要靠旋转找输出面。`conveyor`、`duo`/`lancer`、`conduit` 等 `rotatable:true` 的方块才按传入值旋转。2×2 方块的 `tx,ty` 是左下角/锚点格，不是中心。
-- **`overflow-gate` / `underflow-gate`**：`rotatable:false`、`lockRotation:true` 是正确的（160.8 源码里 `OverflowGate` 没有设置 `rotate`），但它的 `rotation` 是**内部分流位掩码**，分煤时会自己翻转，不是玩家设置的朝向；`rotationRole:"internal-routing"`。不要因为它 `rotation` 变化就认为它可旋转。
-- 科技：Triad、沙盒等非战役图按建造栏解锁；**战役**用 `md_act research name=<id>` 按科技树研究（需要核心材料和前置节点/区块目标，有些还要先研究依赖项），成功后解锁。材料要一次备齐剩余需求；不足时回执 `missing` 会列出缺项，`state.research` 会列当前可研究和已解锁节点。已解锁后才能 `place`。非战役的 `research` 会返回“不需要研究”。
+- 传送带**只往前送一格**（交给它 `rotation` 指的那格）。一排同向的带子、最后一格指着核心 → 核心自动收货。带子可以**拐角**：送进另一条带子的侧面，物品会转入后继续走。
+- **指着工厂（机器）的传送带会拒收该工厂的产出**；而**路由器 router 贴在任何机器旁边都会抢着吃它的产出** → 别把 router 放在加工厂旁边，会把产线堵死。
+- **核心只收不出**：不会把物品吐到贴着的传送带上。要从核心取料要用 `unloader`，或干脆让钻头/工厂直接供料。
+- **加工厂的输出不能直接对着核心**：先把产出落到传送带上，再送进核心；否则堵在里面把入口也堵死。
+- **原料不进核心**：只有建造会用到的材料（铜、铅、石墨、钛、硅…）才送核心；煤、砂、水、油这类原料直接接给用它的工厂/发电机。核心莫名多出原料＝某条线接错了。
+- 传送带 **5/s**；铺线前先算：源头产多快、带走多快、下游吃多快。**每一样料都要算**——少算一样，整条线就只有半速（实测铅够、沙不够，窑炉就一直缺 sand）。
+- **分叉用溢流门/分类器，别用 router**：`overflow-gate`、`underflow-gate`、`sorter` 是光速传送，router 只有普通带速；但这几种不能连续排 3 个及以上（最多相邻 2 个）。做法：每格正对一台机器，满了从侧面溢到下一个。
+- 「钻头/泵 `status` 是 `noOutput` 且 `items` 满」＝下游堵了（不是没矿）；顺着下游一节一节查朝向。
 
-### 开局顺序（先保核心）
+### 关键数值（160.8，`md_block` 实测）
 
-1. `md_view`；用 `md_tiles` 找核心附近的铜矿、铅矿、煤矿、沙地。
-2. 机械钻放到矿上，传送带朝核心铺；`rotation` 0=右、1=上、2=左、3=下。`place` **不会自动走过去**；超出 `buildRange` 会报错，先 `move` 靠近。
-3. 初始铜/铅/石墨先保证铜、铅持续回核心，再补 `duo`（铜 35）和铜墙。第一波约 360 秒，别提前用 `wave`。
-4. 采煤 → 石墨压机；造燃烧发电机 + 电力节点 → 硅冶炼厂；气动钻采钛；再考虑 `salvo` 等高级炮台。`salvo` 需要钛和 80 石墨，别在没钛时急着造。
-5. 核心血量下降或波次临近：优先补防线和弹药；非紧急建造用 `pause_build` 停掉，去采矿/补炮台，之后 `resume_build`；卡住或缺料看 `buildPlans.missing`，确定不要就 `cancel_build`。
-6. 每波/每个动作后先看 `core.health`、`enemies`、`buildPlans` 和资源；生产链没搭好时不要狂造高级炮台。
+| 方块 | 要点 |
+|---|---|
+| kiln 窑炉 | lead 1 + sand 1 → metaglass 1 / 0.5s＝**每样 2/s**，耗电 **36/s** |
+| mechanical-drill | **0.1/s**（10s 一颗） |
+| pneumatic-drill | **0.15/s**（6.667s 一颗，通水 ×1.6 → 0.24/s） |
+| laser-drill | 0.214/s（4.667s），耗电 **66/s**（tier 4） |
+| combustion-generator | **60/s**，满载烧煤 0.5 颗/s（也烧孢子荚等） |
+| graphite-press | 煤 2 → 石墨 1，1.5s，不耗电 |
+| silicon-smelter | 煤 1 + 砂 2 → 硅 1，**需要电** |
+| mender 修理投影 | **18/s**，范围 5 格，修 4%/3.33s，铜 25 + 铅 30 |
+| battery-large | 储电 50000 |
+| duo | 射程 ~20 格，maxAmmo 30，弹药：铜/石墨/硅 |
 
-### `md_*` 在流程里怎么用
+- 常用成本：传送带 铜1；router/交叉器 铜3；铜墙 铜6；大铜墙 铜24；机械钻 铜12；气动钻 铜18+石墨10；燃烧发电机 铜25+铅15；石墨压机 铜75+铅30；硅冶炼厂 铜30+铅25；电力节点 铜2+铅6；`duo` 铜35；`scatter` 铜85+铅45；`salvo` 铜100+石墨80+钛50；`mender` 铜25+铅30。要精确数字用 `md_block` 现查。
+- **配比要先算账**：1 台窑炉满载要 lead 2/s + sand 2/s → 气动钻铅、沙各要十几台（1:1 配对）。先看源头产能够不够，再铺。
+- **电力**：产出要比用掉多 **10%~50%** 余量，再配电池兜底；算余量按「稳态实际烧几台」算（煤不够时几台里总有一台在待机，别拿 3×60 当实际值）。
+- 看电用 `md_view detailed=true`（发电机 `working`/`productionPerSecond`/`missing`、`powerGrids` 每秒字段）。截图里发电机绿菱形＝在烧、红菱形＝没料或待机；**别拿节点连线亮度当判断**（没通电也亮）。
+- 电账示例：6 台 mender 108/s + laser-drill 66/s＝174/s，3 台发电机 180/s → 只剩 6/s，要加设备先加发电机。
 
-- `md_view` 先读；`md_tiles` 找矿/沙地/空地；`md_block name=<id>` 查方块/建筑的游戏内定义（耗电、配方、弹药、射程等）；`md_map` 看全图/局部缩略图；`md_act move` 先靠近再 `place`；`md_act mine` 应急采矿；`md_act shoot` 用 `enemies[].id`，目标要在武器射程内；`md_act break` 拆除；`md_act pause_build` / `resume_build` / `cancel_build` 管理建造计划；战役用 `md_act research name=<id>` 解锁科技。
-- `md_act pause` / `resume` 是暂停/继续游戏时间，不是建造暂停；`md_act wave` 只在准备好时提前触发；`md_act new_game` 只有主人明确要求才用。
-- `md_wait` 等事件，`md_diag` 诊断。桥接只控制玩家单位，没有批量指挥，也没有单独的单位修理/搬运动作。
+### 建造与拆除（md_act）
+
+- `place` **不会自动走过去**：目标要在单位的 `buildRange` 内（alpha 实测能到 ~15 格），超了先 `move` 到附近。
+- 单位**不会自己走向工地**，只在范围内施工。「放下去没建」先查单位在不在范围里（或正在采矿——挖矿和建造不能同时，先 `stop`）。
+- 建造是排队施工、几秒到几十秒一格；`state.buildPlans` 空了就是建完。
+- `buildPlans[]`：`id`（build-<tx>-<ty>）、`block`、`tx/ty`、`state`（queued/building/paused/orphaned）、`progress`、`health/maxHealth`、`inRange`、`waiting`、`missing[{item,need,have}]`。`waiting:true`＋`missing` = 缺料，计划会保留等料，补料后继续。
+- `pause_build`（id 或 tx,ty；不带则全部）把在建的停下、留给单位去干别的；`resume_build` 恢复（单位要在 buildRange 内）；`cancel_build` 取消并移除半成品（已投入材料不退）。
+- `break` 带 `instant:true` 能瞬间拆掉（实测）；普通拆除有时会 orphaned 卡住。**拆了就收不回，动手前想清楚。**
+- 只能放右侧栏里有的合法方块；`build1`/`build2` 是施工占位方块，不能当建筑放。
+- `md_act` 一次只做一个动作；并发调用只有第一条生效。`md_act` 回执自带整份 state（2–3k token），别频繁全量读，局部信息用 `md_tiles`。
+
+### 开局节奏（Triad 实测）
+
+- Triad 是非战役自定义生存图：核心 **6000 HP**，初始 **铜 500、铅 400、石墨 200**，玩家单位 **gamma**（220 HP，可建造/采矿/射击，有武器）。
+- 第一波约 **360 秒**，之后每 **180 秒**一波（`waveSpacing=180`）；`game.waveTime` 是下一波倒计时；`wave` 会立刻触发下一波，别乱用。核心血量归零即失败；单位死了会失去控制、等重生。
+- **矿是每局随机生成的**：每次开局/换图都用 `state.oreSummary`（每种矿最近一片的包围盒+距离）或 `md_map` 重新找，别记死坐标。
+- 开局顺序：①核心附近找铜、铅矿 → 机械钻 + 传送带拉回核心 ②补 `duo` 和铜墙 ③煤 → 石墨压机 ④发电（燃烧发电机 + 节点）→ 硅冶炼厂 ⑤气动钻采钛 → 高级炮台。
+- **炮台没弹药就是摆设**：先用传送带把弹药送进炮台，再谈造多少炮台。
+- 被墙/石头压着的地块拆不了（`break` 会报错），换矿点。
+
+### 战斗
+
+- `md_act shoot target=<敌人id>`：目标必须在武器射程内；击杀后事件 `target_lost`，再读 `md_view` 拿新的 id。
+- gamma 血薄（220）→ **守在核心旁边打**，别追出去。
+- `core.health` 掉得快就补墙/炮台，或 `pause` 先冻住局面再想。事件 `mindustry.wave` / `mindustry.game_over` / `mindustry.attention`（核心血量低于 30%）是提醒。
+
+### 管道与电网
+
+- 水：mechanical-pump（容量 20）放在水上 → conduit（**rotation 背离泵**）→ liquid-container。泵满了 `noOutput` ＝下游堵了。
+- 电网：power-node 间距 ≤5 格（实测 5.4 格还能连），**避开水（湖、水坑）和建筑**，在干地上摆；别把节点放在单位脚边（会把单位卡住）。
+- 电线不受墙和地形阻挡；墙也不挡传送带（只要别占带子的格子）。
+
+### 沟通
+
+- 计划和发现（比如「铅是瓶颈」）简短讲给主人听——他在旁边看得到。
+- 主人要接手操作时先 `stop`，把单位控制权还给他。
+- 不确定的数值用 `md_block` 查，别凭记忆编；不确定的局面先 `md_view`。
 
 ## 规则
 
 - 位置：玩家/敌人/建筑的 `x`,`y` 是世界坐标；`tx`,`ty` 是地块坐标。`md_tiles` 返回地块坐标。
-- 移动是异步的：`move` 返回后单位还在走；到达时会收到 `move_arrived` 事件，也可以再用 `md_view` 看位置。不会寻路时先停下来换条路。
+- 移动是异步的：`move` 返回后单位还在走；到达时会收到 `move_arrived` 事件，也可以再用 `md_view` 看位置。不会寻路时先停下来换条路。世界加载/切图后 `move_arrived` 可能收不到，以 `md_view` 里的位置为准。
 - 放方块前先用 `md_view` / `md_tiles` 看资源和地形；`place` 会被游戏规则拒绝（已有建筑、地形、核心范围、单位阻挡等），回执会写原因。非 instant 的 `place` 会把方块加入玩家单位的建造队列，目标必须在该单位的建造范围内；超出范围会失败，先用 `move` 靠近再重试。
 - `md_view` 的 `state.buildPlans` 列出所有未完成计划：`id`、`block`、`tx/ty`、`rotation`/`rotatable`、`state`（queued/building/paused/orphaned）、`paused`、`inQueue`、`resumable`、`progress`、`inRange`、`waiting`、`missing`，有半成品时带 `health/maxHealth`。`missing` 是 `[{item,need,have}]`，表示按当前进度估算还缺哪些核心材料；`waiting:true` 表示有缺料（或无核心）；计划会保留等待，不要以为它坏了。`state` 为 paused/orphaned 且 `resumable:true` 的计划可用 `resume_build` 恢复。卡住的计划可用 `cancel_build` 清理。
 - `md_map` 返回 PNG 图片（默认全图 4 像素/格），图内有坐标刻度、分矿种图例；铜橙、铅紫、煤浅灰、砂浅黄、钛青、废料黄绿、钍粉，建筑按队伍色、核心金、玩家白/青、敌人红。需要局部时传 `r`（半径）和 `cx,cy`，或 `scale` 1–8。`md_tiles` 仍适合读精确地块数据。
 - `state.oreSummary` 给出每种矿**最近一片**的范围/距离：`items[].item`、`nearestX/nearestY`、`distance`、`x1/y1/x2/y2`、`tiles`、`patchCount`；`centerX/centerY/centerSource` 是玩家/核心位置。找矿优先用这个，再去 `md_tiles` 确认；`md_tiles` 的矿在 `ore` 字段（也常出现在 `floor`/`overlay` 的 `itemDrop`，`block` 往往是 `air`），建筑方向看 `rotation`。`md_map` 用来直观核对地形和矿色。
+- 世界刚加载后头几秒的 state 可能是上一局的残留 → 稍等再以 `md_tiles` 为准。
 - `md_view detailed=true` 时，附近建筑的 `buildings[]` 才会有详情：`items`/`itemTotal`/`itemCapacity`、`liquids`/`liquidTotal`/`liquidCapacity`、`enabled`/`status`/`working`/`efficiency`/`progress`/`warmup`、炮台的 `shooting`/`ammo`/`ammoTotal`/`maxAmmo`、`missing`（缺的料/燃料/电/弹药），以及 `power`（`status`、`grid`、`use`/`usePerSecond`、`production`/`productionPerSecond`、`maxProduction`/`maxProductionPerSecond`、电池 `storage`）。顶层 `powerGrids[]` 给每个电网的 `producedPerSecond`（仅发电机）、`neededPerSecond`、`availablePerSecond`（含电池放电）、`batteryUsedPerSecond`、`balancePerSecond`（60 采样窗口均值）、`satisfaction`、`stored`/`capacity` 和 producer/consumer/battery 数；`power.grid` 对应 `powerGrids[].id`。这些数都是**每秒**单位；旧版的 `produced`/`needed` 是每 tick，已改名明确。`satisfaction` 会计入电池放电（所以 `producedPerSecond < neededPerSecond` 时仍可能是 1）；`balancePerSecond` 是窗口均值，不是瞬时值。`availablePerSecond` 由 produced/needed 与 `satisfaction` 推导，包含电池放电；`batteryUsedPerSecond` 不会超过 `neededPerSecond`；不要再拿逐帧的 `getLastPowerProduced()` 换算。发电机看 `working` 和 `power.productionPerSecond`，不要只看 `status`（沙盒电源的 `status` 可能显示 noInput 但仍在发电）。`core.itemTotal`/`itemCapacity` 也能判断核心容量。
 - 缺料 `missing` 是字符串数组，例如 `["coal"]`、`["fuel"]`、`["power"]`、`["ammo"]`；`status` 是游戏 HUD 状态（active/noInput/noOutput/...）。没有内容物或没有对应模块时对应字段会省略。
 - `md_block name=mender` 的 `power.use=0.3`、`usePerSecond=18`；`combustion-generator` 的 `power.production=1`、`productionPerSecond=60`（60/s）；`laser-drill` 的 `power.use=1.1`、`usePerSecond=66`（不是 30/s），并带 `drill.tier=4`、`drillTimeTicks=280`、可选的 `water` 输入。配方类看 `recipe.inputs`/`outputs`/`craftTimeSeconds`，发电机看 `fuels`，炮台看 `turret.ammo`/`turret.maxAmmo`。`range` 是游戏世界单位，`rangeTiles` 是格数；`name` 用当前游戏语言，`id` 是方块 id。查询可随时用 `md_block name=<id>`；如果 `name` 不认，先用 `md_tiles` 看当前格再 `md_block tx,ty` 反查。

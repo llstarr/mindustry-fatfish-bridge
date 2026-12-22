@@ -1,5 +1,40 @@
 # Changelog
 
+## v1.0.0 — 2026-12-22
+
+First stable release: everything validated in 0.1.3, versioned 1.0.0 across mod and
+extension, with the gameplay guide in `ENV_PROMPT.md` rewritten from real play sessions.
+
+### Changed (AI gameplay guide from real play)
+
+- `ENV_PROMPT.md`'s gameplay section is now written from actual play in 160.8 (Triad, the
+  sandbox test map and a custom survival map), replacing the earlier opening-only guide.
+  It covers: tile axis and rotation conventions (0 right / 1 up(+ty) / 2 left / 3 down;
+  ty grows north; a 2×2 block's tx,ty is its lower-left tile; drills output to any
+  adjacent accepting block regardless of facing); item-flow rules (a conveyor pointing
+  into a machine refuses that machine's output, while a router beside a crafter swallows
+  its output and jams the line; the core accepts but never outputs; a crafter must not
+  output straight into a core; raw materials such as coal, sand and water do not belong
+  in the core); throughput numbers (kiln 2/s of each input at 36 power/s; mechanical
+  drill 0.1/s, pneumatic 0.15/s, laser 0.214/s at 66/s; combustion generator 60/s burning
+  0.5 coal/s; mender 18/s; battery-large 50000); how to size drill ratios and power
+  margin (10%–50% plus batteries) and to count steady-state generators instead of rated
+  output; overflow/underflow gates and sorters instead of routers, and the limit of at
+  most two in a row; build/plan management (place does not walk to the site and the unit
+  does not walk to a plan by itself; pause_build / resume_build / cancel_build;
+  break instant:true; build1/build2 are placement placeholders and are rejected);
+  starting order, per-game ore regeneration, battle notes, and water/power routing notes.
+- `README.md` version mentions updated to 1.0.0.
+
+### Versions
+
+- `mod/mod.hjson` and the bridge `VERSION` / `/health` report `1.0.0`; `extension/package.json`
+  and the `md_diag` build string report `1.0.0`.
+- Includes all 0.1.3 changes (build-plan pause/resume/cancel and missing-material
+  reporting, block details `/block` + `md_block`, detailed building state, per-second
+  power fields, map thumbnails `md_map`, campaign `research`, camera follow, shoot and
+  place fixes, port fallback 8095–8104).
+
 ## v0.1.3 — 2026-12-19
 
 Build-plan pause/resume and waiting-state release. This also rolls in the pending place,

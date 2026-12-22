@@ -4,7 +4,7 @@
 
 > **English summary:** A Java mod for Mindustry plus a Coopanion World extension. The mod starts a loopback-only HTTP JSON bridge inside the game; the extension exposes `md_*` tools and events to the desktop pet. Tested with Mindustry 8 build 160.8 desktop and Coopanion 0.2.28 on Windows. No affiliation with Mindustry or Coopanion.
 
-当前扩展版本：**0.1.3**；Mindustry 模组：**0.1.3**。许可证：[AGPL-3.0-or-later](LICENSE)。
+当前扩展版本：**1.0.0**；Mindustry 模组：**1.0.0**。许可证：[AGPL-3.0-or-later](LICENSE)。
 
 ## 这是什么
 
@@ -113,9 +113,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1 `
 
 本仓库的发布约定：
 
-- `mod/mod.hjson` 的 `version` 是 `0.1.3`，`java: true`，`repo: "llstarr/mindustry-fatfish-bridge"`，`minGameVersion: "160"`。
+- `mod/mod.hjson` 的 `version` 是 `1.0.0`，`java: true`，`repo: "llstarr/mindustry-fatfish-bridge"`，`minGameVersion: "160"`。
 - Release 附件名应为 `mindustry-bridge.jar`（由 `mod/build.ps1` 生成）。
-- Release 标题建议以 `[v160]` 结尾，例如 `v0.1.3 — Mindustry 桥接模组 + Coopanion World 扩展 [v160]`；`v160` 后面的尾随空格会导致匹配失败。
+- Release 标题建议以 `[v160]` 结尾，例如 `v1.0.0 — Mindustry 桥接模组 + Coopanion World 扩展 [v160]`；`v160` 后面的尾随空格会导致匹配失败。
 - 上面这些条件满足后，MindustryMods 的自动任务会把条目写进 `mods.json`；无需 fork 或 PR。
 
 上线步骤（维护者）：

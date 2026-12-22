@@ -56,7 +56,7 @@ Copy-Item .\LICENSE .\build\LICENSE -Force
 jar --create --file .\dist\mindustry-bridge.jar -C .\build .
 ```
 
-`mod.hjson` 的关键字段：`name`、`displayName`、`author`、`description`、`version: "0.1.3"`、`minGameVersion: "160"`、`main`（Java 主类）、`repo`（`llstarr/mindustry-fatfish-bridge`）、`java: true`、`hidden: false`。
+`mod.hjson` 的关键字段：`name`、`displayName`、`author`、`description`、`version: "1.0.0"`、`minGameVersion: "160"`、`main`（Java 主类）、`repo`（`llstarr/mindustry-fatfish-bridge`）、`java: true`、`hidden: false`。
 
 ## HTTP API
 

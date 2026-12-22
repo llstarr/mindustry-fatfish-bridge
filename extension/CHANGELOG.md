@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.0 — 2026-12-22
+
+- First stable release; version aligned with the 1.0.0 Mindustry Bridge mod.
+- `ENV_PROMPT.md` gameplay guide rewritten from real play sessions: coordinate/rotation
+  conventions, item-flow rules (conveyor direction vs. machine output, a router beside a
+  crafter jams the line, the core accepts but never outputs, raw materials do not go into
+  the core), throughput numbers (kiln, drills, generators, mender), drill ratios and
+  power margin, overflow-gate vs. router fork rules, build-plan management, battle and
+  water/power notes.
+- `md_diag` build string now reports `1.0.0`.
+- Mod requires Mindustry Bridge 1.0.0.
+- Rolls up all 0.1.3 changes (`pause_build`/`resume_build`/`cancel_build`, `buildPlans`,
+  `md_block`, detailed `md_view`/per-second `powerGrids`, `md_map`, `research`, camera follow).
+
 ## 0.1.3 — 2026-12-19
 
 - Fixed `powerGrids[].availablePerSecond`/`batteryUsedPerSecond`: they are derived from
